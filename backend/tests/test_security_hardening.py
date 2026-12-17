@@ -264,3 +264,61 @@ def test_prompt_injection_consent_rate_limit_headers_and_pii_redaction():
     assert "9876543210" not in scrubbed
     assert "ABCDE1234F" not in scrubbed
     assert "tok:secret123" not in scrubbed
+
+
+def test_firebase_public_cert_fallback_on_default_credentials_error(monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+    from firebase_admin import auth as fb_auth
+    from google.auth.exceptions import DefaultCredentialsError
+    from google.oauth2 import id_token as google_id_token
+    from app.api.routes_auth import verify_firebase_id_token
+
+    cfg = get_settings()
+    expected_iss = f"https://securetoken.google.com/{cfg.firebase_project_id}"
+
+    def _raise_adc(*args, **kwargs):
+        raise DefaultCredentialsError("No ADC in serverless environment")
+
+    monkeypatch.setattr(fb_auth, "verify_id_token", _raise_adc)
+
+    captured: dict = {}
+
+    def _ok_verify(token, req, audience=None, clock_skew_in_seconds=0):
+        captured["token"] = token
+        captured["audience"] = audience
+        return {
+            "sub": "fb_uid_vercel_123",
+            "email": "user@example.com",
+            "email_verified": True,
+            "name": "Live User",
+            "iss": expected_iss,
+            "aud": cfg.firebase_project_id,
+        }
+
+    monkeypatch.setattr(google_id_token, "verify_firebase_token", _ok_verify)
+    user = verify_firebase_id_token("fake.jwt.token")
+    assert user.uid == "fb_uid_vercel_123"
+    assert user.email == "user@example.com"
+    assert user.email_verified is True
+    assert captured["audience"] == cfg.firebase_project_id
+
+    # Mismatched issuer must fail with 401
+    monkeypatch.setattr(
+        google_id_token,
+        "verify_firebase_token",
+        lambda *a, **kw: {"sub": "evil", "iss": "https://securetoken.google.com/wrong-project"},
+    )
+    with pytest.raises(HTTPException) as bad_iss:
+        verify_firebase_id_token("fake.jwt.token")
+    assert bad_iss.value.status_code == 401
+
+    # Cryptographic verification error must fail with 401
+    monkeypatch.setattr(
+        google_id_token,
+        "verify_firebase_token",
+        lambda *a, **kw: (_ for _ in ()).throw(ValueError("Token expired")),
+    )
+    with pytest.raises(HTTPException) as bad_sig:
+        verify_firebase_id_token("fake.jwt.token")
+    assert bad_sig.value.status_code == 401

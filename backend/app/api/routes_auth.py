@@ -43,16 +43,44 @@ def _extract_bearer_token(request: Request) -> str | None:
     return None
 
 
+def _verify_firebase_token_with_public_certs(token: str, project_id: str) -> dict:
+    """Cryptographically verify a Firebase ID JWT using Google's public X.509 certs without GCP ADC."""
+    from google.auth.transport import requests as google_requests
+    from google.oauth2 import id_token as google_id_token
+
+    req = getattr(_verify_firebase_token_with_public_certs, "_request_adapter", None)
+    if req is None:
+        req = google_requests.Request()
+        setattr(_verify_firebase_token_with_public_certs, "_request_adapter", req)
+
+    decoded = google_id_token.verify_firebase_token(
+        token,
+        req,
+        audience=project_id,
+        clock_skew_in_seconds=5,
+    )
+    if not isinstance(decoded, dict):
+        raise ValueError("Decoded Firebase token payload is not a dict.")
+    expected_issuer = f"https://securetoken.google.com/{project_id}"
+    if decoded.get("iss") != expected_issuer:
+        raise ValueError("Invalid Firebase token issuer.")
+    return decoded
+
+
 def verify_firebase_id_token(token: str) -> AuthUser:
-    """Verify a Firebase ID token strictly with Firebase Admin SDK."""
+    """Verify a Firebase ID token strictly with Firebase Admin SDK or Google public certs fallback."""
     settings = get_settings()
     try:
         _ensure_firebase_app()
         import os
         from firebase_admin import auth as fb_auth  # type: ignore
+        from google.auth.exceptions import DefaultCredentialsError
 
         has_admin_creds = bool(os.getenv("GOOGLE_APPLICATION_CREDENTIALS") or settings.gcp_project_id)
-        decoded = fb_auth.verify_id_token(token, check_revoked=has_admin_creds)
+        try:
+            decoded = fb_auth.verify_id_token(token, check_revoked=has_admin_creds)
+        except DefaultCredentialsError:
+            decoded = _verify_firebase_token_with_public_certs(token, settings.firebase_project_id)
     except HTTPException:
         raise
     except Exception as exc:
