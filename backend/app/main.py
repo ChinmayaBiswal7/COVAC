@@ -43,12 +43,11 @@ logger = logging.getLogger(__name__)
 async def lifespan(app: FastAPI):
     init_db()
     with SessionLocal() as db:
-        count = db.scalar(select(func.count()).select_from(InsurancePlan)) or 0
-        has_global = db.get(InsurancePlan, "DEMO_GLB_HLTH_001") is not None
-        if count == 0 or not has_global:
+        has_global = db.scalar(select(InsurancePlan.plan_id).where(InsurancePlan.plan_id == "DEMO_GLB_HLTH_001").limit(1)) is not None
+        if not has_global:
             run_full_ingestion(db, force=False)
-        kb_count = db.scalar(select(func.count()).select_from(FinancialTerm)) or 0
-        if kb_count == 0:
+        has_kb = db.scalar(select(FinancialTerm.term).limit(1)) is not None
+        if not has_kb:
             ingest_financial_kb(db, force=False)
     dialogue_model.ensure_trained()
     yield

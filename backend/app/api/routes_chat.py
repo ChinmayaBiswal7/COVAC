@@ -328,9 +328,9 @@ async def chat_stream(
 
     async def event_generator():
         yield f"event: meta\ndata: {json.dumps({'conversation': conv_summary, 'user_message': user_msg_payload})}\n\n"
-        async for chunk in orchestrator.llm.stream_text(result["content"], chunk_size=22):
+        async for chunk in orchestrator.llm.stream_text(result["content"], chunk_size=140):
             yield f"event: token\ndata: {json.dumps({'delta': chunk})}\n\n"
-            await asyncio.sleep(0.015)
+            await asyncio.sleep(0)
         yield f"event: done\ndata: {json.dumps({'conversation': conv_summary, 'message': msg_payload})}\n\n"
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")

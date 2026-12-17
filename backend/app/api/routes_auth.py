@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
+import os
+import time
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
@@ -14,6 +17,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 _FIREBASE_APP_INIT = False
+_VERIFIED_TOKEN_CACHE: dict[str, tuple[float, "AuthUser"]] = {}
+_MAX_TOKEN_CACHE_ENTRIES = 512
 
 
 class AuthUser(BaseModel):
@@ -70,16 +75,31 @@ def _verify_firebase_token_with_public_certs(token: str, project_id: str) -> dic
 def verify_firebase_id_token(token: str) -> AuthUser:
     """Verify a Firebase ID token strictly with Firebase Admin SDK or Google public certs fallback."""
     settings = get_settings()
+    now = time.time()
+    token_hash = ""
+    if not settings.is_testing:
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        cached = _VERIFIED_TOKEN_CACHE.get(token_hash)
+        if cached:
+            expires_at, cached_user = cached
+            if now < expires_at:
+                return cached_user
+            _VERIFIED_TOKEN_CACHE.pop(token_hash, None)
+
     try:
-        _ensure_firebase_app()
-        import os
-        from firebase_admin import auth as fb_auth  # type: ignore
         from google.auth.exceptions import DefaultCredentialsError
 
         has_admin_creds = bool(os.getenv("GOOGLE_APPLICATION_CREDENTIALS") or settings.gcp_project_id)
-        try:
-            decoded = fb_auth.verify_id_token(token, check_revoked=has_admin_creds)
-        except DefaultCredentialsError:
+        if has_admin_creds or settings.is_testing:
+            _ensure_firebase_app()
+            from firebase_admin import auth as fb_auth  # type: ignore
+
+            try:
+                decoded = fb_auth.verify_id_token(token, check_revoked=has_admin_creds)
+            except DefaultCredentialsError:
+                decoded = _verify_firebase_token_with_public_certs(token, settings.firebase_project_id)
+        else:
+            # Skip slow GCE metadata/ADC probe (~1s) when no service account is configured
             decoded = _verify_firebase_token_with_public_certs(token, settings.firebase_project_id)
     except HTTPException:
         raise
@@ -100,7 +120,18 @@ def verify_firebase_id_token(token: str) -> AuthUser:
         )
 
     is_admin = bool(decoded.get("admin") is True) or (email.lower() in settings.admin_email_set)
-    return AuthUser(uid=uid, email=email, email_verified=email_verified, is_admin=is_admin)
+    auth_user = AuthUser(uid=uid, email=email, email_verified=email_verified, is_admin=is_admin)
+
+    if not settings.is_testing and token_hash:
+        raw_exp = decoded.get("exp")
+        exp_ts = float(raw_exp) if isinstance(raw_exp, (int, float)) else (now + 300.0)
+        ttl_until = min(now + 300.0, exp_ts - 10.0)
+        if ttl_until > now:
+            if len(_VERIFIED_TOKEN_CACHE) >= _MAX_TOKEN_CACHE_ENTRIES:
+                _VERIFIED_TOKEN_CACHE.clear()
+            _VERIFIED_TOKEN_CACHE[token_hash] = (ttl_until, auth_user)
+
+    return auth_user
 
 
 def _verify_app_check_if_enabled(request: Request) -> None:

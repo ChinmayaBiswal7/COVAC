@@ -14,6 +14,17 @@ logger = logging.getLogger(__name__)
 
 # In-memory runtime overrides from Settings modal (never exposed back to frontend)
 _RUNTIME_OVERRIDES: dict[str, str] = {}
+_SHARED_HTTP_CLIENT: httpx.AsyncClient | None = None
+
+
+def _get_http_client() -> httpx.AsyncClient:
+    global _SHARED_HTTP_CLIENT
+    if _SHARED_HTTP_CLIENT is None or _SHARED_HTTP_CLIENT.is_closed:
+        _SHARED_HTTP_CLIENT = httpx.AsyncClient(
+            timeout=httpx.Timeout(20.0, connect=4.0),
+            limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+        )
+    return _SHARED_HTTP_CLIENT
 
 
 def set_runtime_llm_config(
@@ -108,45 +119,66 @@ class LLMService:
         temperature: float,
         timeout_s: float,
     ) -> str | None:
+        client = _get_http_client()
         if provider == "gemini":
-            import google.generativeai as genai
-
-            genai.configure(api_key=api_key)
-            model = genai.GenerativeModel(model_name=model_name, system_instruction=system_prompt)
-            resp = await asyncio.wait_for(model.generate_content_async(user_prompt), timeout=timeout_s)
-            return (resp.text or "").strip() or None
+            # Use REST v1beta directly so connection pooling & zero-thinking config work without SDK overhead
+            gen_cfg: dict = {"temperature": temperature}
+            if "2.5" in model_name:
+                gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
+            r = await client.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent",
+                params={"key": api_key},
+                json={
+                    "systemInstruction": {"parts": [{"text": system_prompt}]},
+                    "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+                    "generationConfig": gen_cfg,
+                },
+                timeout=timeout_s,
+            )
+            r.raise_for_status()
+            data = r.json()
+            candidates = data.get("candidates") or []
+            if not candidates:
+                return None
+            parts = ((candidates[0].get("content") or {}).get("parts")) or []
+            txt = "".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
+            return txt or None
 
         if provider == "groq":
-            from groq import AsyncGroq
-
-            client = AsyncGroq(api_key=api_key, timeout=timeout_s)
-            resp = await client.chat.completions.create(
-                model=model_name,
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt},
-                ],
-                temperature=temperature,
+            r = await client.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={"Authorization": f"Bearer {api_key}"},
+                json={
+                    "model": model_name,
+                    "messages": [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                    "temperature": temperature,
+                },
+                timeout=timeout_s,
             )
-            return (resp.choices[0].message.content or "").strip() or None
+            r.raise_for_status()
+            data = r.json()
+            return (data["choices"][0]["message"]["content"] or "").strip() or None
 
         if provider == "openai":
-            async with httpx.AsyncClient(timeout=timeout_s) as client:
-                r = await client.post(
-                    f"{oai_base.rstrip('/')}/chat/completions",
-                    headers={"Authorization": f"Bearer {api_key}"},
-                    json={
-                        "model": model_name,
-                        "messages": [
-                            {"role": "system", "content": system_prompt},
-                            {"role": "user", "content": user_prompt},
-                        ],
-                        "temperature": temperature,
-                    },
-                )
-                r.raise_for_status()
-                data = r.json()
-                return (data["choices"][0]["message"]["content"] or "").strip() or None
+            r = await client.post(
+                f"{oai_base.rstrip('/')}/chat/completions",
+                headers={"Authorization": f"Bearer {api_key}"},
+                json={
+                    "model": model_name,
+                    "messages": [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                    "temperature": temperature,
+                },
+                timeout=timeout_s,
+            )
+            r.raise_for_status()
+            data = r.json()
+            return (data["choices"][0]["message"]["content"] or "").strip() or None
         return None
 
     async def generate(self, system_prompt: str, user_prompt: str, task: str = "general") -> str | None:
@@ -157,7 +189,7 @@ class LLMService:
 
         settings = get_settings()
         temp = self._TASK_TEMPS.get(task, 0.3)
-        timeout_s = 35.0 if task in {"long_doc", "comparison", "extraction"} else 22.0
+        timeout_s = 16.0 if task in {"long_doc", "comparison", "extraction"} else 10.0
 
         # Build prioritized provider fallback chain when multiple keys exist
         chain: list[tuple[str, str, str]] = []
@@ -194,20 +226,23 @@ class LLMService:
                     metrics.record_llm_call(prov, ok=False)
                     logger.warning("LLM provider '%s' attempt %d failed (%s): %s", prov, attempt + 1, task, type(exc).__name__)
                     if attempt == 0 and is_transient:
-                        await asyncio.sleep(0.35)
+                        await asyncio.sleep(0.1)
                         continue
                     break
         return None
 
-    async def stream_text(self, full_text: str, chunk_size: int = 18) -> AsyncIterator[str]:
+    async def stream_text(self, full_text: str, chunk_size: int = 140) -> AsyncIterator[str]:
         """Stream response cleanly in natural word-boundary chunks."""
         words = full_text.split(" ")
         buf: list[str] = []
+        buf_len = 0
         for w in words:
             buf.append(w)
-            if len(" ".join(buf)) >= chunk_size:
+            buf_len += len(w) + 1
+            if buf_len >= chunk_size:
                 yield " ".join(buf) + " "
                 buf.clear()
+                buf_len = 0
         if buf:
             yield " ".join(buf)
 

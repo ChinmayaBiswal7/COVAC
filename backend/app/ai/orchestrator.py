@@ -51,7 +51,10 @@ from app.services.lifecycle_intel import (
     run_grievance_assistance,
     run_renewal_intelligence,
 )
-from app.services.profile_service import answer_profile_chat_query, build_profile_context_for_chat
+from app.services.profile_service import (
+    answer_profile_chat_query,
+    get_chat_profile_defaults,
+)
 from app.models.entities import PolicyDocument
 from app.recommendations.engine import (
     compare_plans,
@@ -109,21 +112,20 @@ class CovachOrchestrator:
             else current_req.model_copy(deep=True)
         )
 
-        # Hydrate missing preferences from saved My Profile / Preferences when user authorizes AI access
-        profile_ctx = build_profile_context_for_chat(db, owner_id)
-        if profile_ctx.get("shared"):
-            prefs = profile_ctx.get("preferences")
-            ov = profile_ctx.get("overview")
-            if prefs and updated_req.budget_annual is None and prefs.preferred_budget_annual:
-                updated_req.budget_annual = prefs.preferred_budget_annual
-            if ov and updated_req.age is None and ov.profile.computed_age:
-                updated_req.age = ov.profile.computed_age
-            if ov and not updated_req.location and ov.profile.city:
-                updated_req.location = ov.profile.city
-            if ov and ov.profile.preferred_currency and updated_req.preferred_currency == "INR" and not any(
+        # Lightweight 2-row hydration of saved My Profile / Preferences when AI access is authorized
+        profile_defaults = get_chat_profile_defaults(db, owner_id)
+        if profile_defaults.get("shared"):
+            if updated_req.budget_annual is None and profile_defaults.get("preferred_budget_annual"):
+                updated_req.budget_annual = profile_defaults["preferred_budget_annual"]
+            if updated_req.age is None and profile_defaults.get("computed_age"):
+                updated_req.age = profile_defaults["computed_age"]
+            if not updated_req.location and profile_defaults.get("city"):
+                updated_req.location = profile_defaults["city"]
+            pref_cur = profile_defaults.get("preferred_currency") or "INR"
+            if pref_cur and updated_req.preferred_currency == "INR" and not any(
                 c in clean_user_text for c in ["₹", "$", "£", "€", "usd", "gbp", "eur", "inr", "sgd", "aed"]
             ):
-                updated_req.preferred_currency = ov.profile.preferred_currency
+                updated_req.preferred_currency = pref_cur
 
         # Merge uploaded document IDs strictly owned by `owner_id` into conversation memory
         docs = [d for d in docs if d.owner_id == owner_id]

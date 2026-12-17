@@ -819,6 +819,21 @@ def compute_dashboard_overview(db: Session, owner_id: str) -> ProfileOverviewRes
     )
 
 
+def get_chat_profile_defaults(db: Session, owner_id: str) -> dict[str, Any]:
+    """Fast 2-query lookup of profile defaults for normal chat turns (avoids full 7-table portfolio scans)."""
+    profile = db.get(UserProfile, owner_id)
+    if profile and not profile.share_with_ai:
+        return {"shared": False}
+    prefs = db.get(UserPreference, owner_id)
+    return {
+        "shared": True,
+        "computed_age": compute_age_from_dob(profile.date_of_birth) if profile else None,
+        "city": (profile.city or "").strip() if profile else "",
+        "preferred_currency": (profile.preferred_currency or "INR").strip() if profile else "INR",
+        "preferred_budget_annual": prefs.preferred_budget_annual if prefs else None,
+    }
+
+
 def build_profile_context_for_chat(db: Session, owner_id: str) -> dict[str, Any]:
     """Assemble privacy-respecting user portfolio context for chat grounding & personalization."""
     profile = get_or_create_profile(db, owner_id)

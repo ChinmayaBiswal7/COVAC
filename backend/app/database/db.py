@@ -32,6 +32,7 @@ def _build_engine(database_url: str | None = None):
 
 engine = _build_engine()
 SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False, expire_on_commit=False)
+_INITIALIZED_ENGINE_KEYS: set[tuple[int, str]] = set()
 
 
 def _ensure_backward_compatible_columns(target_engine) -> None:
@@ -61,8 +62,30 @@ def init_db(target_engine=None) -> None:
     from app.models import entities  # noqa: F401
 
     eng = target_engine or engine
+    eng_key = (id(eng), str(eng.url))
+    if eng_key in _INITIALIZED_ENGINE_KEYS:
+        return
+
+    # Fast cold-start skip for remote Postgres when core tables already exist
+    if not str(eng.url).startswith("sqlite"):
+        try:
+            with eng.connect() as conn:
+                row = conn.execute(
+                    text(
+                        "SELECT to_regclass('public.insurance_plans'), "
+                        "to_regclass('public.user_profiles'), "
+                        "to_regclass('public.financial_terms')"
+                    )
+                ).first()
+                if row and all(row):
+                    _INITIALIZED_ENGINE_KEYS.add(eng_key)
+                    return
+        except Exception:
+            pass
+
     Base.metadata.create_all(bind=eng)
     _ensure_backward_compatible_columns(eng)
+    _INITIALIZED_ENGINE_KEYS.add(eng_key)
 
 
 def get_db() -> Generator[Session, None, None]:
