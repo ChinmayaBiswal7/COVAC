@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import AsyncIterator
+from weakref import WeakKeyDictionary
 import httpx
 
 from app.config import Settings, get_settings
@@ -14,17 +15,19 @@ logger = logging.getLogger(__name__)
 
 # In-memory runtime overrides from Settings modal (never exposed back to frontend)
 _RUNTIME_OVERRIDES: dict[str, str] = {}
-_SHARED_HTTP_CLIENT: httpx.AsyncClient | None = None
+_LOOP_HTTP_CLIENTS: WeakKeyDictionary[asyncio.AbstractEventLoop, httpx.AsyncClient] = WeakKeyDictionary()
 
 
 def _get_http_client() -> httpx.AsyncClient:
-    global _SHARED_HTTP_CLIENT
-    if _SHARED_HTTP_CLIENT is None or _SHARED_HTTP_CLIENT.is_closed:
-        _SHARED_HTTP_CLIENT = httpx.AsyncClient(
+    loop = asyncio.get_running_loop()
+    client = _LOOP_HTTP_CLIENTS.get(loop)
+    if client is None or client.is_closed:
+        client = httpx.AsyncClient(
             timeout=httpx.Timeout(20.0, connect=4.0),
             limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
         )
-    return _SHARED_HTTP_CLIENT
+        _LOOP_HTTP_CLIENTS[loop] = client
+    return client
 
 
 def set_runtime_llm_config(
@@ -268,21 +271,37 @@ async def extract_document_text_vision(
 
     try:
         if gem_key:
-            import asyncio
-            import google.generativeai as genai
-
-            genai.configure(api_key=gem_key)
-            model = genai.GenerativeModel(model_name=state.get("active_model") if state["active_provider"] == "gemini" else "gemini-2.5-flash")
-            resp = await asyncio.wait_for(
-                model.generate_content_async([
-                    ocr_prompt,
-                    {"mime_type": mime_type, "data": file_bytes},
-                ]),
+            b64 = base64.b64encode(file_bytes).decode("ascii")
+            gem_model = state.get("active_model") if state["active_provider"] == "gemini" else "gemini-3.1-flash-lite"
+            gen_cfg: dict = {"temperature": 0.1}
+            if "2.5" in gem_model:
+                gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
+            client = _get_http_client()
+            r = await client.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{gem_model}:generateContent",
+                params={"key": gem_key},
+                json={
+                    "contents": [
+                        {
+                            "role": "user",
+                            "parts": [
+                                {"text": ocr_prompt},
+                                {"inlineData": {"mimeType": mime_type, "data": b64}},
+                            ],
+                        }
+                    ],
+                    "generationConfig": gen_cfg,
+                },
                 timeout=float(get_settings().ocr_timeout_seconds),
             )
-            txt = (resp.text or "").strip()
-            if txt:
-                return txt
+            r.raise_for_status()
+            data = r.json()
+            candidates = data.get("candidates") or []
+            if candidates:
+                parts = ((candidates[0].get("content") or {}).get("parts")) or []
+                txt = "".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
+                if txt:
+                    return txt
 
         if oai_key and mime_type.startswith("image/"):
             b64 = base64.b64encode(file_bytes).decode("ascii")

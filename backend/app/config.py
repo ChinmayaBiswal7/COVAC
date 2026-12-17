@@ -46,7 +46,7 @@ class Settings(BaseSettings):
     # LLM configuration
     llm_provider: str = "auto"  # auto | gemini | groq | openai | local
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.1-flash-lite"
     groq_api_key: str = ""
     groq_model: str = "llama-3.3-70b-versatile"
     openai_api_key: str = ""

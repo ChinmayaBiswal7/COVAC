@@ -8,8 +8,16 @@ from app.services.rate_limit import rate_limiter
 
 @pytest.fixture(autouse=True)
 def mock_firebase_and_reset_limits(monkeypatch):
-    """Verify deterministic test Bearer tokens via the real `firebase_admin.auth.verify_id_token` boundary."""
+    """Verify deterministic test Bearer tokens and isolate tests from developer .env LLM keys."""
     rate_limiter.reset()
+
+    from app.config import get_settings
+
+    cfg = get_settings()
+    monkeypatch.setattr(cfg, "gemini_api_key", "")
+    monkeypatch.setattr(cfg, "groq_api_key", "")
+    monkeypatch.setattr(cfg, "openai_api_key", "")
+    monkeypatch.setattr(cfg, "llm_provider", "auto")
 
     import firebase_admin
     from firebase_admin import auth as fb_auth
