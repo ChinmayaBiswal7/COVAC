@@ -1,12 +1,14 @@
-"""Shared Redis-backed (with in-memory fallback) rate limiter and daily per-user AI quota guard."""
+"""Shared Redis/Upstash-REST (with in-memory fallback) rate limiter and daily per-user AI quota guard."""
 
 from __future__ import annotations
 
 import logging
 import threading
 import time
+import uuid
 from collections import defaultdict, deque
 from datetime import datetime, timezone
+import httpx
 
 from app.config import get_settings
 
@@ -14,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 
 class HybridRateLimiter:
-    """Sliding-window rate limiter & daily quota store backed by Redis when REDIS_URL is configured."""
+    """Sliding-window rate limiter & daily quota store backed by Redis or Upstash REST when configured."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -22,12 +24,19 @@ class HybridRateLimiter:
         self._daily_counts: dict[str, int] = defaultdict(int)
         self._redis = None
         self._redis_checked = False
+        self._rest_client: httpx.Client | None = None
+        self._rest_url: str = ""
+        self._rest_token: str = ""
+        self._rest_checked = False
 
     def _get_redis(self):
+        settings = get_settings()
+        if settings.is_testing:
+            return None
         if self._redis_checked:
             return self._redis
         self._redis_checked = True
-        url = get_settings().redis_url
+        url = settings.redis_url
         if not url:
             return None
         try:
@@ -37,9 +46,28 @@ class HybridRateLimiter:
             client.ping()
             self._redis = client
         except Exception as exc:
-            logger.warning("Redis unavailable (%s); falling back to local memory limiter", type(exc).__name__)
+            logger.warning("Redis unavailable (%s); checking Upstash REST / memory fallback", type(exc).__name__)
             self._redis = None
         return self._redis
+
+    def _get_upstash_rest(self) -> tuple[httpx.Client | None, str, str]:
+        settings = get_settings()
+        if settings.is_testing:
+            return None, "", ""
+        if self._rest_checked:
+            return self._rest_client, self._rest_url, self._rest_token
+        self._rest_checked = True
+        rest_url = (settings.upstash_redis_rest_url or "").strip().rstrip("/")
+        rest_token = (settings.upstash_redis_rest_token or "").strip()
+        if not rest_url or not rest_token:
+            return None, "", ""
+        self._rest_url = rest_url
+        self._rest_token = rest_token
+        self._rest_client = httpx.Client(
+            timeout=httpx.Timeout(2.0, connect=1.0),
+            headers={"Authorization": f"Bearer {rest_token}"},
+        )
+        return self._rest_client, self._rest_url, self._rest_token
 
     def allow(self, key: str, max_requests: int, window_seconds: int = 60) -> bool:
         r = self._get_redis()
@@ -49,11 +77,32 @@ class HybridRateLimiter:
                 pipe = r.pipeline()
                 rkey = f"rl:{key}"
                 pipe.zremrangebyscore(rkey, 0, now - window_seconds)
-                pipe.zadd(rkey, {f"{now}:{threading.get_ident()}": now})
+                pipe.zadd(rkey, {f"{now}:{uuid.uuid4().hex[:8]}": now})
                 pipe.zcard(rkey)
                 pipe.expire(rkey, window_seconds + 5)
                 _, _, count, _ = pipe.execute()
                 return int(count) <= max_requests
+            except Exception:
+                pass
+
+        rest_client, rest_url, _ = self._get_upstash_rest()
+        if rest_client is not None:
+            try:
+                now = time.time()
+                rkey = f"rl:{key}"
+                resp = rest_client.post(
+                    f"{rest_url}/pipeline",
+                    json=[
+                        ["ZREMRANGEBYSCORE", rkey, 0, now - window_seconds],
+                        ["ZADD", rkey, now, f"{now}:{uuid.uuid4().hex[:8]}"],
+                        ["ZCARD", rkey],
+                        ["EXPIRE", rkey, window_seconds + 5],
+                    ],
+                )
+                if resp.status_code == 200:
+                    res = resp.json()
+                    count = int(res[2]["result"])
+                    return count <= max_requests
             except Exception:
                 pass
 
@@ -79,6 +128,22 @@ class HybridRateLimiter:
                 if count == 1:
                     r.expire(key, 86400 + 300)
                 return count <= limit, max(0, limit - count)
+            except Exception:
+                pass
+
+        rest_client, rest_url, _ = self._get_upstash_rest()
+        if rest_client is not None:
+            try:
+                resp = rest_client.post(
+                    f"{rest_url}/pipeline",
+                    json=[
+                        ["INCR", key],
+                        ["EXPIRE", key, 86400 + 300],
+                    ],
+                )
+                if resp.status_code == 200:
+                    count = int(resp.json()[0]["result"])
+                    return count <= limit, max(0, limit - count)
             except Exception:
                 pass
 

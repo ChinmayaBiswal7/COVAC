@@ -10,6 +10,7 @@ from sqlalchemy import (
     ForeignKey,
     Integer,
     JSON,
+    LargeBinary,
     String,
     Text,
 )
@@ -458,3 +459,16 @@ class ProfileSyncMeta(Base):
     owner_id: Mapped[str] = mapped_column(String(64), primary_key=True, default="default")
     rev: Mapped[int] = mapped_column(BigInteger, default=0)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class PrivateFileBlob(Base):
+    """Durable owner-isolated binary storage in Postgres for serverless deployments."""
+
+    __tablename__ = "private_file_blobs"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: f"blob_{uuid.uuid4().hex[:12]}")
+    owner_id: Mapped[str] = mapped_column(String(128), index=True)
+    stored_ref: Mapped[str] = mapped_column(String(320), unique=True, index=True)
+    content_type: Mapped[str] = mapped_column(String(120), default="application/octet-stream")
+    content_bytes: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

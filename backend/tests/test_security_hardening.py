@@ -322,3 +322,46 @@ def test_firebase_public_cert_fallback_on_default_credentials_error(monkeypatch)
     with pytest.raises(HTTPException) as bad_sig:
         verify_firebase_id_token("fake.jwt.token")
     assert bad_sig.value.status_code == 401
+
+
+def test_durable_db_blob_storage_and_upstash_rest_rate_limiter(monkeypatch):
+    from app.services import storage_service
+    from app.services.rate_limit import HybridRateLimiter
+
+    # 1. Durable Postgres/DB private blob store enforces strict owner isolation
+    monkeypatch.setattr(storage_service, "_use_postgres_blob_store", lambda: True)
+    ref = storage_service.store_private_file("user_alpha", "policy.pdf", b"%PDF-1.4\nsecret-bytes", "application/pdf")
+    assert ref.startswith("db://users/user_alpha/vault/")
+    assert storage_service.load_private_file("user_alpha", ref) == b"%PDF-1.4\nsecret-bytes"
+    assert storage_service.load_private_file("user_beta", ref) is None
+    storage_service.delete_private_file("user_beta", ref)
+    assert storage_service.load_private_file("user_alpha", ref) == b"%PDF-1.4\nsecret-bytes"
+    storage_service.delete_private_file("user_alpha", ref)
+    assert storage_service.load_private_file("user_alpha", ref) is None
+
+    # 2. Upstash REST /pipeline path handles allow() and consume_daily_quota() cleanly
+    class _FakeResp:
+        def __init__(self, data):
+            self.status_code = 200
+            self._data = data
+
+        def json(self):
+            return self._data
+
+    class _FakeHttp:
+        def __init__(self):
+            self.calls = 0
+
+        def post(self, url, json):
+            self.calls += 1
+            if len(json) == 4:
+                return _FakeResp([{"result": 0}, {"result": 1}, {"result": 1}, {"result": 1}])
+            return _FakeResp([{"result": 1}, {"result": 1}])
+
+    limiter = HybridRateLimiter()
+    fake_http = _FakeHttp()
+    monkeypatch.setattr(limiter, "_get_redis", lambda: None)
+    monkeypatch.setattr(limiter, "_get_upstash_rest", lambda: (fake_http, "https://example.upstash.io", "tok"))
+    assert limiter.allow("ip:1.2.3.4", max_requests=5, window_seconds=60) is True
+    ok, remaining = limiter.consume_daily_quota("user_alpha", limit=100)
+    assert ok is True and remaining == 99 and fake_http.calls == 2

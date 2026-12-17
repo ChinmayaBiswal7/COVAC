@@ -74,7 +74,8 @@ def init_db(target_engine=None) -> None:
                     text(
                         "SELECT to_regclass('public.insurance_plans'), "
                         "to_regclass('public.user_profiles'), "
-                        "to_regclass('public.financial_terms')"
+                        "to_regclass('public.financial_terms'), "
+                        "to_regclass('public.private_file_blobs')"
                     )
                 ).first()
                 if row and all(row):

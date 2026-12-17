@@ -30,7 +30,9 @@ class Settings(BaseSettings):
             else f"sqlite:///{(BASE_DIR / 'covach.db').as_posix()}"
         )
     )
-    redis_url: str = ""
+    redis_url: str = os.getenv("REDIS_URL") or os.getenv("KV_URL") or ""
+    upstash_redis_rest_url: str = os.getenv("UPSTASH_REDIS_REST_URL") or os.getenv("KV_REST_API_URL") or ""
+    upstash_redis_rest_token: str = os.getenv("UPSTASH_REDIS_REST_TOKEN") or os.getenv("KV_REST_API_TOKEN") or ""
 
     # Cloud & Secret Manager
     gcp_project_id: str = ""
