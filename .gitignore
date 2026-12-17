@@ -1,0 +1,41 @@
+# Environments & Secrets (never commit real secrets or service account JSONs)
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+*service-account*.json
+*firebase-adminsdk*.json
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# Databases, backups & local data
+*.db
+*.sqlite
+*.sqlite3
+backend/backups/
+backend/data/raw/
+backend/data/uploads/
+backend/data/chroma_kb/
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+.vite/
+
+# OS / IDE / Deploy state
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.vercel
+.firebase/

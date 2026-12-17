@@ -1,0 +1,279 @@
+"""Provider-independent LLM service layer (Gemini, Groq, OpenAI-compatible, Local Fallback)."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import AsyncIterator
+import httpx
+
+from app.config import Settings, get_settings
+from app.services.observability import metrics
+
+logger = logging.getLogger(__name__)
+
+# In-memory runtime overrides from Settings modal (never exposed back to frontend)
+_RUNTIME_OVERRIDES: dict[str, str] = {}
+
+
+def set_runtime_llm_config(
+    provider: str | None = None,
+    gemini_api_key: str | None = None,
+    groq_api_key: str | None = None,
+    openai_api_key: str | None = None,
+    model: str | None = None,
+) -> None:
+    if provider is not None:
+        _RUNTIME_OVERRIDES["llm_provider"] = provider
+    if gemini_api_key:
+        _RUNTIME_OVERRIDES["gemini_api_key"] = gemini_api_key.strip()
+    if groq_api_key:
+        _RUNTIME_OVERRIDES["groq_api_key"] = groq_api_key.strip()
+    if openai_api_key:
+        _RUNTIME_OVERRIDES["openai_api_key"] = openai_api_key.strip()
+    if model:
+        _RUNTIME_OVERRIDES["model"] = model.strip()
+
+
+def get_effective_llm_state(settings: Settings | None = None) -> dict:
+    s = settings or get_settings()
+    pref = (_RUNTIME_OVERRIDES.get("llm_provider") or s.llm_provider or "auto").lower()
+    gem_key = _RUNTIME_OVERRIDES.get("gemini_api_key") or s.gemini_api_key
+    groq_key = _RUNTIME_OVERRIDES.get("groq_api_key") or s.groq_api_key
+    oai_key = _RUNTIME_OVERRIDES.get("openai_api_key") or s.openai_api_key
+
+    active = "local"
+    if pref == "local":
+        active = "local"
+    elif pref == "gemini" and gem_key:
+        active = "gemini"
+    elif pref == "groq" and groq_key:
+        active = "groq"
+    elif pref == "openai" and oai_key:
+        active = "openai"
+    elif pref == "auto":
+        if gem_key:
+            active = "gemini"
+        elif groq_key:
+            active = "groq"
+        elif oai_key:
+            active = "openai"
+
+    model_override = _RUNTIME_OVERRIDES.get("model")
+    if active == "gemini":
+        model = model_override or s.gemini_model
+    elif active == "groq":
+        model = model_override or s.groq_model
+    elif active == "openai":
+        model = model_override or s.openai_model
+    else:
+        model = "covach-structured-v1"
+
+    return {
+        "active_provider": active,
+        "configured_provider": pref,
+        "active_model": model,
+        "has_gemini_key": bool(gem_key),
+        "has_groq_key": bool(groq_key),
+        "has_openai_key": bool(oai_key),
+        "_gem_key": gem_key,
+        "_groq_key": groq_key,
+        "_oai_key": oai_key,
+        "_oai_base": s.openai_base_url,
+    }
+
+
+class LLMService:
+    """Task-routed async generation wrapper with provider fallback, bounded timeouts, and telemetry."""
+
+    _TASK_TEMPS = {
+        "intent": 0.05,
+        "extraction": 0.1,
+        "comparison": 0.15,
+        "financial": 0.15,
+        "long_doc": 0.2,
+        "explainer": 0.25,
+        "hindi": 0.25,
+        "general": 0.3,
+    }
+
+    async def _call_single_provider(
+        self,
+        provider: str,
+        model_name: str,
+        api_key: str,
+        oai_base: str,
+        system_prompt: str,
+        user_prompt: str,
+        temperature: float,
+        timeout_s: float,
+    ) -> str | None:
+        if provider == "gemini":
+            import google.generativeai as genai
+
+            genai.configure(api_key=api_key)
+            model = genai.GenerativeModel(model_name=model_name, system_instruction=system_prompt)
+            resp = await asyncio.wait_for(model.generate_content_async(user_prompt), timeout=timeout_s)
+            return (resp.text or "").strip() or None
+
+        if provider == "groq":
+            from groq import AsyncGroq
+
+            client = AsyncGroq(api_key=api_key, timeout=timeout_s)
+            resp = await client.chat.completions.create(
+                model=model_name,
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+                temperature=temperature,
+            )
+            return (resp.choices[0].message.content or "").strip() or None
+
+        if provider == "openai":
+            async with httpx.AsyncClient(timeout=timeout_s) as client:
+                r = await client.post(
+                    f"{oai_base.rstrip('/')}/chat/completions",
+                    headers={"Authorization": f"Bearer {api_key}"},
+                    json={
+                        "model": model_name,
+                        "messages": [
+                            {"role": "system", "content": system_prompt},
+                            {"role": "user", "content": user_prompt},
+                        ],
+                        "temperature": temperature,
+                    },
+                )
+                r.raise_for_status()
+                data = r.json()
+                return (data["choices"][0]["message"]["content"] or "").strip() or None
+        return None
+
+    async def generate(self, system_prompt: str, user_prompt: str, task: str = "general") -> str | None:
+        state = get_effective_llm_state()
+        primary = state["active_provider"]
+        if primary == "local":
+            return None
+
+        settings = get_settings()
+        temp = self._TASK_TEMPS.get(task, 0.3)
+        timeout_s = 35.0 if task in {"long_doc", "comparison", "extraction"} else 22.0
+
+        # Build prioritized provider fallback chain when multiple keys exist
+        chain: list[tuple[str, str, str]] = []
+        candidates = {
+            "gemini": (state.get("_gem_key") or "", settings.gemini_model),
+            "groq": (state.get("_groq_key") or "", settings.groq_model),
+            "openai": (state.get("_oai_key") or "", settings.openai_model),
+        }
+        order = [primary] + [p for p in ("gemini", "groq", "openai") if p != primary]
+        for prov in order:
+            key, default_m = candidates.get(prov, ("", ""))
+            if key:
+                chosen_m = state["active_model"] if prov == primary else default_m
+                chain.append((prov, chosen_m, key))
+
+        for prov, model_name, key in chain:
+            for attempt in range(2):
+                try:
+                    out = await self._call_single_provider(
+                        prov,
+                        model_name,
+                        key,
+                        state["_oai_base"],
+                        system_prompt,
+                        user_prompt,
+                        temp,
+                        timeout_s,
+                    )
+                    if out:
+                        metrics.record_llm_call(prov, ok=True)
+                        return out
+                except Exception as exc:
+                    is_transient = any(tok in str(exc).lower() for tok in ("timeout", "429", "rate", "503", "502", "connection"))
+                    metrics.record_llm_call(prov, ok=False)
+                    logger.warning("LLM provider '%s' attempt %d failed (%s): %s", prov, attempt + 1, task, type(exc).__name__)
+                    if attempt == 0 and is_transient:
+                        await asyncio.sleep(0.35)
+                        continue
+                    break
+        return None
+
+    async def stream_text(self, full_text: str, chunk_size: int = 18) -> AsyncIterator[str]:
+        """Stream response cleanly in natural word-boundary chunks."""
+        words = full_text.split(" ")
+        buf: list[str] = []
+        for w in words:
+            buf.append(w)
+            if len(" ".join(buf)) >= chunk_size:
+                yield " ".join(buf) + " "
+                buf.clear()
+        if buf:
+            yield " ".join(buf)
+
+
+async def extract_document_text_vision(
+    file_bytes: bytes,
+    mime_type: str,
+    filename: str,
+) -> str | None:
+    """Transcribe text verbatim from policy screenshots/images or scanned PDFs when a Vision key is configured."""
+    import base64
+
+    state = get_effective_llm_state()
+    gem_key = state.get("_gem_key")
+    oai_key = state.get("_oai_key")
+
+    ocr_prompt = (
+        f"You are a precise insurance document OCR transcriber inspecting `{filename}`. "
+        "Extract and transcribe ALL visible text verbatim: insurer name, policy name, coverage/sum insured, "
+        "premiums, deductibles, co-payments, waiting periods, exclusions, dates, and table values. "
+        "Keep page/section structure clear. Never invent or guess unreadable numbers."
+    )
+
+    try:
+        if gem_key:
+            import asyncio
+            import google.generativeai as genai
+
+            genai.configure(api_key=gem_key)
+            model = genai.GenerativeModel(model_name=state.get("active_model") if state["active_provider"] == "gemini" else "gemini-2.5-flash")
+            resp = await asyncio.wait_for(
+                model.generate_content_async([
+                    ocr_prompt,
+                    {"mime_type": mime_type, "data": file_bytes},
+                ]),
+                timeout=float(get_settings().ocr_timeout_seconds),
+            )
+            txt = (resp.text or "").strip()
+            if txt:
+                return txt
+
+        if oai_key and mime_type.startswith("image/"):
+            b64 = base64.b64encode(file_bytes).decode("ascii")
+            async with httpx.AsyncClient(timeout=45.0) as client:
+                r = await client.post(
+                    f"{state['_oai_base'].rstrip('/')}/chat/completions",
+                    headers={"Authorization": f"Bearer {oai_key}"},
+                    json={
+                        "model": state.get("active_model") if state["active_provider"] == "openai" else "gpt-4o-mini",
+                        "messages": [
+                            {
+                                "role": "user",
+                                "content": [
+                                    {"type": "text", "text": ocr_prompt},
+                                    {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{b64}"}},
+                                ],
+                            }
+                        ],
+                        "temperature": 0.1,
+                    },
+                )
+                r.raise_for_status()
+                data = r.json()
+                txt = (data["choices"][0]["message"]["content"] or "").strip()
+                if txt:
+                    return txt
+    except Exception as exc:
+        logger.warning("Vision OCR failed for %s: %s", filename, exc)
+    return None
