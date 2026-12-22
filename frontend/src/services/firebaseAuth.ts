@@ -21,7 +21,6 @@ export interface FirebaseSession {
   emailVerified: boolean;
   displayName?: string;
   idToken: string;
-  refreshToken: string;
   expiresAtMs: number;
 }
 
@@ -99,7 +98,6 @@ async function _userToSession(user: User, forceRefresh = false): Promise<Firebas
     emailVerified: user.emailVerified,
     displayName: user.displayName || undefined,
     idToken,
-    refreshToken: user.refreshToken || '',
     expiresAtMs: Date.now() + 50 * 60 * 1000,
   };
   saveStoredSession(sess);

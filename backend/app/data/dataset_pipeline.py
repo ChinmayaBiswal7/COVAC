@@ -434,9 +434,10 @@ def evaluate_bhashabench_records(records: list[dict[str, Any]]) -> dict[str, Any
             hits = financial_kb.search_terms(db, question, top_k=2)
             # Measure whether COVACH KB retrieves relevant ground-truth domain concept or matches answer option keywords
             kb_text = " ".join(f"{t.term} {t.simple_definition} {t.indian_context}".lower() for t, _ in hits)
-            ans_toks = [w for w in re.findall(r"[a-z0-9]{3,}", answer.lower())]
+            _STOP = {"the", "and", "for", "not", "with", "from", "that", "this", "are", "has", "have", "but", "can", "per"}
+            ans_toks = [w for w in re.findall(r"[a-z0-9]{3,}", answer.lower()) if w not in _STOP]
             matched = bool(hits) and (
-                not ans_toks or any(tok in kb_text for tok in ans_toks) or hits[0][1] >= 0.45
+                (bool(ans_toks) and any(tok in kb_text for tok in ans_toks)) or hits[0][1] >= 0.45
             )
             if matched:
                 correct += 1

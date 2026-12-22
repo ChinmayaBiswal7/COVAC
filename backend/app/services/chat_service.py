@@ -128,12 +128,16 @@ def list_saved_plans(db: Session, owner_id: str = "default") -> list[SavedPlanSc
             select(SavedPlan).where(SavedPlan.owner_id == owner_id).order_by(SavedPlan.saved_at.desc())
         ).all()
     )
-    result: list[SavedPlanSchema] = []
-    for sp in rows:
-        plan = db.get(InsurancePlan, sp.plan_id)
-        if plan:
-            result.append(SavedPlanSchema(id=sp.id, plan=plan_to_schema(plan), notes=sp.notes, saved_at=sp.saved_at))
-    return result
+    if not rows:
+        return []
+    plan_ids = list({sp.plan_id for sp in rows})
+    plans = list(db.scalars(select(InsurancePlan).where(InsurancePlan.plan_id.in_(plan_ids))).all())
+    pmap = {p.plan_id: plan_to_schema(p) for p in plans}
+    return [
+        SavedPlanSchema(id=sp.id, plan=pmap[sp.plan_id], notes=sp.notes, saved_at=sp.saved_at)
+        for sp in rows
+        if sp.plan_id in pmap
+    ]
 
 
 def list_saved_comparisons(db: Session, owner_id: str = "default") -> list[SavedComparisonSchema]:
@@ -144,23 +148,24 @@ def list_saved_comparisons(db: Session, owner_id: str = "default") -> list[Saved
             .order_by(SavedComparison.created_at.desc())
         ).all()
     )
-    result: list[SavedComparisonSchema] = []
-    for sc in rows:
-        ids = list(sc.plan_ids_json or [])
-        plans = list(db.scalars(select(InsurancePlan).where(InsurancePlan.plan_id.in_(ids))).all())
+    if not rows:
+        return []
+    all_ids = list({pid for sc in rows for pid in (sc.plan_ids_json or [])})
+    pmap: dict = {}
+    if all_ids:
+        plans = list(db.scalars(select(InsurancePlan).where(InsurancePlan.plan_id.in_(all_ids))).all())
         pmap = {p.plan_id: plan_to_schema(p) for p in plans}
-        ordered = [pmap[pid] for pid in ids if pid in pmap]
-        result.append(
-            SavedComparisonSchema(
-                id=sc.id,
-                title=sc.title,
-                plans=ordered,
-                notes=sc.notes,
-                ai_summary=sc.ai_summary,
-                created_at=sc.created_at,
-            )
+    return [
+        SavedComparisonSchema(
+            id=sc.id,
+            title=sc.title,
+            plans=[pmap[pid] for pid in (sc.plan_ids_json or []) if pid in pmap],
+            notes=sc.notes,
+            ai_summary=sc.ai_summary,
+            created_at=sc.created_at,
         )
-    return result
+        for sc in rows
+    ]
 
 
 def save_feedback(

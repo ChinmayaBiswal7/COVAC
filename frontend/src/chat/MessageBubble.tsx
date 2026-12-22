@@ -33,7 +33,7 @@ interface MessageBubbleProps {
   isLastAssistant?: boolean;
 }
 
-export const MessageBubble: React.FC<MessageBubbleProps> = ({
+export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
   message,
   compareIds,
   savedPlanIds,
@@ -281,4 +281,4 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
       </div>
     </motion.div>
   );
-};
+});

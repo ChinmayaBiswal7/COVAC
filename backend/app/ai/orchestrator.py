@@ -63,6 +63,7 @@ from app.recommendations.engine import (
 )
 from app.schemas.schemas import (
     FamilyProfileSchema,
+    HealthCheckFinding,
     RecommendedPlanCard,
     UserRequirements,
     WhatIfSimulateRequest,
@@ -248,18 +249,18 @@ class CovachOrchestrator:
 
         elif intent == "grievance_assistant" or active_tool == "renewal_grievance":
             if is_tool_start and "renew" not in clean_user_text.lower():
-                res_rg = run_renewal_intelligence(db, clean_user_text or "My policy renewal date and process", docs, updated_req)
+                res_rg = run_renewal_intelligence(db, clean_user_text or "My policy renewal date and process", docs, updated_req, owner_id=owner_id)
             else:
                 res_rg = run_grievance_assistance(clean_user_text, docs, updated_req)
             response_text, rich_blocks, follow_ups = res_rg["content"], res_rg["rich_blocks"], res_rg["follow_ups"]
             updated_req.active_tool = None
 
         elif intent == "renewal_intelligence":
-            res_ren = run_renewal_intelligence(db, clean_user_text, docs, updated_req)
+            res_ren = run_renewal_intelligence(db, clean_user_text, docs, updated_req, owner_id=owner_id)
             response_text, rich_blocks, follow_ups = res_ren["content"], res_ren["rich_blocks"], res_ren["follow_ups"]
 
         elif intent == "post_purchase_support":
-            res_pp = handle_post_purchase_support(db, clean_user_text, docs, updated_req)
+            res_pp = handle_post_purchase_support(db, clean_user_text, docs, updated_req, owner_id=owner_id)
             response_text, rich_blocks, follow_ups = res_pp["content"], res_pp["rich_blocks"], res_pp["follow_ups"]
 
         elif intent == "purchase_onboarding" or active_tool == "purchase_guide":
@@ -525,7 +526,7 @@ class CovachOrchestrator:
         if req.existing_coverage_source == "parents' policy" and req.age and req.age >= 21:
             hc.potential_gaps.insert(
                 0,
-                type(hc.potential_gaps[0])(
+                HealthCheckFinding(
                     title="Dependent Age-Out & Shared Limit Consideration",
                     severity="attention",
                     reason=(
@@ -723,7 +724,12 @@ class CovachOrchestrator:
                 ],
             }
 
-        claim_resp = await run_claim_assistant(db, user_text or "How do I claim my insurance?", [d.id for d in docs])
+        claim_resp = await run_claim_assistant(
+            db,
+            user_text or "How do I claim my insurance?",
+            [d.id for d in docs],
+            owner_id=docs[0].owner_id if docs else None,
+        )
         return {
             "content": claim_resp.answer,
             "rich_blocks": [{"type": "claim_guide", "data": claim_resp.model_dump(mode="json")}],

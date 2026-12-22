@@ -81,7 +81,8 @@ async def security_and_rate_limit_middleware(request: Request, call_next):
     cfg = get_settings()
 
     if request.method != "OPTIONS" and path.startswith("/api/"):
-        client_ip = (request.client.host if request.client else "unknown") or "unknown"
+        forwarded = (request.headers.get("x-real-ip") or request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+        client_ip = forwarded or (request.client.host if request.client else "unknown") or "unknown"
         if not rate_limiter.allow(f"ip:{client_ip}", max_requests=240, window_seconds=60):
             metrics.record_latency((time.perf_counter() - t0) * 1000.0, 429)
             return JSONResponse({"detail": "Too many requests from this IP. Please slow down."}, status_code=429)
@@ -104,11 +105,14 @@ async def security_and_rate_limit_middleware(request: Request, call_next):
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
         "script-src 'self' https://accounts.google.com https://apis.google.com; "
-        "style-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "font-src 'self' https://fonts.gstatic.com data:; "
         "img-src 'self' data: blob: https:; "
+        "media-src 'self' blob: https://covach-ai-app.web.app https://covach-ai-app.firebaseapp.com; "
+        "frame-src 'self' https://accounts.google.com https://covach-ai-app.firebaseapp.com https://covach-ai-app.web.app; "
         "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com "
         "https://accounts.google.com https://www.googleapis.com https://covach-ai.vercel.app; "
-        "frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+        "object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
     )
     if cfg.is_production:
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
@@ -165,10 +169,11 @@ if (_FRONTEND_DIST / "index.html").exists():
     def serve_spa(full_path: str):
         if full_path.startswith("api/"):
             raise HTTPException(status_code=404, detail="Not found")
-        candidate = _FRONTEND_DIST / full_path
-        if full_path and candidate.is_file():
+        dist_root = _FRONTEND_DIST.resolve()
+        candidate = (dist_root / full_path).resolve()
+        if full_path and candidate.is_relative_to(dist_root) and candidate.is_file():
             return FileResponse(candidate)
-        return FileResponse(_FRONTEND_DIST / "index.html")
+        return FileResponse(dist_root / "index.html")
 elif os.getenv("VERCEL"):
     @app.get("/")
     @app.get("/index.html")

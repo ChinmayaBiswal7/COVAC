@@ -104,14 +104,12 @@ def load_private_file(owner_id: str, stored_ref: str) -> bytes | None:
 
     settings = get_settings()
     uploads_root = settings.uploads_dir.resolve()
+    user_dir = (uploads_root / owner_id).resolve()
     candidate = (uploads_root / stored_ref).resolve()
-    # Prevent traversal and verify either user-scoped subfolder or exact filename inside uploads_root
-    if not str(candidate).startswith(str(uploads_root)) or not candidate.is_file():
+    if not candidate.is_relative_to(uploads_root) or not candidate.is_file():
         return None
-    if "/" in stored_ref or "\\" in stored_ref:
-        user_dir = (uploads_root / owner_id).resolve()
-        if candidate.parent != user_dir:
-            return None
+    if not user_dir.is_relative_to(uploads_root) or not candidate.is_relative_to(user_dir):
+        return None
     return candidate.read_bytes()
 
 
@@ -147,18 +145,12 @@ def delete_private_file(owner_id: str, stored_ref: str) -> None:
 
     settings = get_settings()
     uploads_root = settings.uploads_dir.resolve()
+    user_dir = (uploads_root / owner_id).resolve()
     candidate = (uploads_root / stored_ref).resolve()
-    if str(candidate).startswith(str(uploads_root)) and candidate.is_file():
-        if "/" in stored_ref or "\\" in stored_ref:
-            user_dir = (uploads_root / owner_id).resolve()
-            if candidate.parent != user_dir:
-                return
+    if (
+        candidate.is_relative_to(uploads_root)
+        and user_dir.is_relative_to(uploads_root)
+        and candidate.is_relative_to(user_dir)
+        and candidate.is_file()
+    ):
         candidate.unlink(missing_ok=True)
-        return
-
-    settings = get_settings()
-    uploads_root = settings.uploads_dir.resolve()
-    candidate = (uploads_root / stored_ref).resolve()
-    if str(candidate).startswith(str(uploads_root)) and candidate.is_file():
-        if ("/" not in stored_ref and "\\" not in stored_ref) or candidate.parent == (uploads_root / owner_id).resolve():
-            candidate.unlink(missing_ok=True)

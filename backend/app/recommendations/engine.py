@@ -167,22 +167,27 @@ def _score_plan(
     if req.category == "travel" and req.travel_destination:
         dest = req.travel_destination.lower()
         region = (plan.region or "").lower()
-        if any(k in dest for k in ("us", "usa", "canada", "america")) and "incl. us" not in region and "worldwide" in region:
-            if "excl" in region or "asia" in region:
-                spec_delta -= 12.0
-        elif any(k in dest for k in ("us", "usa", "canada", "america")) and "asia" in region:
-            spec_delta -= 30.0
-            tradeoffs.append("does not cover North America (US/Canada) trips")
-        elif "incl. us" in region:
+        is_us_trip = any(k in dest for k in ("us", "usa", "canada", "america"))
+        is_schengen = any(k in dest for k in ("europe", "schengen", "france", "germany", "italy", "spain", "paris", "swiss"))
+        if is_us_trip and "incl. us" not in region:
+            if "excl. us" in region or "excl us" in region or "asia" in region:
+                spec_delta -= 20.0
+                tradeoffs.append("does not cover North America (US/Canada) trips")
+        elif is_us_trip and "incl. us" in region:
             spec_delta += 10.0
             reasons.append("includes US/Canada emergency medical cover")
+        if is_schengen and meta.get("schengen_compliant"):
+            spec_delta += 8.0
+            reasons.append("meets Schengen visa medical coverage criteria")
     if spec_delta:
         breakdown["category_specialization"] = spec_delta
         score += spec_delta
 
-    # 3. Budget fit
+    # 3. Budget fit (only compare directly when currency matches)
     budget_delta = 0.0
-    if req.budget_annual and plan.premium is not None:
+    req_cur = (req.preferred_currency or "INR").upper()
+    same_currency = (plan.currency or "INR").upper() == req_cur
+    if same_currency and req.budget_annual and plan.premium is not None:
         ratio = plan.premium / max(req.budget_annual, 1.0)
         if ratio <= 1.0:
             budget_delta = 16.0 if ratio >= 0.65 else 11.0
@@ -205,9 +210,9 @@ def _score_plan(
         breakdown["budget_fit"] = budget_delta
         score += budget_delta
 
-    # 4. Coverage adequacy
+    # 4. Coverage adequacy (only compare directly when currency matches)
     cov_delta = 0.0
-    if plan.coverage is not None:
+    if same_currency and plan.coverage is not None:
         cov_ratio = plan.coverage / max(target_cov, 1.0)
         if cov_ratio >= 1.0:
             cov_delta = round(min(16.0, 10.0 + (cov_ratio - 1.0) * 4.0), 1)
@@ -278,9 +283,13 @@ def recommend_plans(
     pref_cur = (requirements.preferred_currency or "INR").upper()
     pref_reg = (requirements.preferred_region or "GLOBAL").upper()
     if pref_cur != "INR" or pref_reg not in {"GLOBAL", "IN"}:
-        regional = [p for p in candidates if p.currency.upper() == pref_cur or p.source == "synthetic_global_demo"]
-        if regional:
-            candidates = regional
+        exact_cur = [p for p in candidates if p.currency.upper() == pref_cur]
+        if exact_cur:
+            candidates = exact_cur
+        else:
+            global_only = [p for p in candidates if p.source == "synthetic_global_demo"]
+            if global_only:
+                candidates = global_only
     else:
         indian_first = [p for p in candidates if p.currency.upper() == "INR"]
         if indian_first:
@@ -414,6 +423,10 @@ def compare_plans(db: Session, plan_ids: Iterable[str]) -> ComparisonResultSchem
     premiums = [p.premium for p in schemas if p.premium is not None]
     coverages = [p.coverage for p in schemas if p.coverage is not None]
 
+    currencies = {p.currency.upper() for p in schemas}
+    single_cur = len(currencies) == 1
+    common_cur = schemas[0].currency if single_cur else "INR"
+
     differences = [
         row("Provider", lambda p: p.provider),
         row("Data Classification", lambda p: "DEMO DATA (Synthetic Indian)" if p.is_demo else f"Reference ({p.source})"),
@@ -421,24 +434,24 @@ def compare_plans(db: Session, plan_ids: Iterable[str]) -> ComparisonResultSchem
             "Annual Premium",
             lambda p: f"{format_money(p.premium, p.currency)}/yr" if p.premium is not None else "Not listed in dataset",
             highlight=(
-                f"Range: {format_money(min(premiums), schemas[0].currency)} – {format_money(max(premiums), schemas[0].currency)}"
-                if len(premiums) >= 2
-                else ""
+                f"Range: {format_money(min(premiums), common_cur)} – {format_money(max(premiums), common_cur)}"
+                if (single_cur and len(premiums) >= 2)
+                else ("Different currencies — compare after FX conversion" if not single_cur else "")
             ),
         ),
         row(
             "Coverage / Limit",
             lambda p: format_money(p.coverage, p.currency),
             highlight=(
-                f"Highest cover: {format_money(max(coverages), schemas[0].currency)}"
-                if len(coverages) >= 2
-                else ""
+                f"Highest cover: {format_money(max(coverages), common_cur)}"
+                if (single_cur and len(coverages) >= 2)
+                else ("Different currencies — compare after FX conversion" if not single_cur else "")
             ),
         ),
         row("Policy Duration", lambda p: p.policy_duration),
         row(
             "Deductible",
-            lambda p: "₹0 (Zero deductible)" if p.deductible == 0 else format_money(p.deductible, p.currency),
+            lambda p: f"{format_money(0, p.currency)} (Zero deductible)" if p.deductible == 0 else format_money(p.deductible, p.currency),
             highlight="Amount you pay out-of-pocket first before insurer pays",
         ),
         row("Waiting Period", lambda p: p.waiting_period),

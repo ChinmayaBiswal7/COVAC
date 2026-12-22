@@ -57,18 +57,23 @@ export function authHeaders(): Record<string, string> {
   };
 }
 
+function checkAuthExpired(res: Response): void {
+  if (res.status === 401 && typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('covach-auth-expired'));
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const { headers: initHeaders, ...rest } = init || {};
   const res = await fetch(`${API_BASE}${path}`, {
+    ...rest,
     headers: {
       'Content-Type': 'application/json',
       ...authHeaders(),
-      ...(init?.headers || {}),
+      ...(initHeaders as Record<string, string> | undefined),
     },
-    ...init,
   });
-  if (res.status === 401) {
-    if (typeof window !== 'undefined') window.dispatchEvent(new Event('covach-auth-expired'));
-  }
+  checkAuthExpired(res);
   if (!res.ok) {
     const text = await res.text();
     throw new Error(text || `HTTP ${res.status}`);
@@ -125,13 +130,16 @@ export const api = {
       onMeta?: (data: { conversation: ConversationSummary; user_message?: ChatMessage | null }) => void;
       onToken: (delta: string) => void;
       onDone: (data: { conversation: ConversationSummary; message: ChatMessage }) => void;
-    }
+    },
+    signal?: AbortSignal
   ): Promise<void> {
     const res = await fetch(`${API_BASE}/chat/stream`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify(payload),
+      signal,
     });
+    checkAuthExpired(res);
     if (!res.ok || !res.body) {
       throw new Error(`Stream error: ${res.status}`);
     }
@@ -153,11 +161,16 @@ export const api = {
         let eventName = 'message';
         let dataStr = '';
         for (const line of lines) {
-          if (line.startsWith('event: ')) eventName = line.slice(7).trim();
-          if (line.startsWith('data: ')) dataStr += line.slice(6);
+          if (line.startsWith('event:')) eventName = line.slice(6).trim();
+          if (line.startsWith('data:')) dataStr += line.slice(5).trimStart();
         }
         if (!dataStr) continue;
-        const parsed = JSON.parse(dataStr);
+        let parsed: any;
+        try {
+          parsed = JSON.parse(dataStr);
+        } catch {
+          continue;
+        }
         if (eventName === 'meta' && handlers.onMeta) handlers.onMeta(parsed);
         if (eventName === 'token') handlers.onToken(parsed.delta || '');
         if (eventName === 'done') handlers.onDone(parsed);
@@ -210,6 +223,7 @@ export const api = {
       headers: authHeaders(),
       body: fd,
     });
+    checkAuthExpired(res);
     if (!res.ok) {
       const t = await res.text();
       throw new Error(t || 'Upload failed');
@@ -299,6 +313,7 @@ export const api = {
         headers: authHeaders(),
         body: fd,
       });
+      checkAuthExpired(res);
       if (!res.ok) throw new Error((await res.text()) || 'Extraction failed');
       return res.json() as Promise<ExtractedPolicyPreview>;
     },
@@ -350,6 +365,7 @@ export const api = {
         headers: authHeaders(),
         body: fd,
       });
+      checkAuthExpired(res);
       if (!res.ok) throw new Error((await res.text()) || 'Vault upload failed');
       return res.json() as Promise<VaultDocument>;
     },
@@ -361,6 +377,7 @@ export const api = {
       const res = await fetch(`${API_BASE}/profile/documents/${id}/download`, {
         headers: authHeaders(),
       });
+      checkAuthExpired(res);
       if (!res.ok) throw new Error((await res.text()) || 'Download unavailable');
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
@@ -370,7 +387,7 @@ export const api = {
       document.body.appendChild(a);
       a.click();
       a.remove();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
     },
     deleteVaultDocument: (id: string) =>
       request<{ deleted: boolean }>(`/profile/documents/${id}`, { method: 'DELETE' }),

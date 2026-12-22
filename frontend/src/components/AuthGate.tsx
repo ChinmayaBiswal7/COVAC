@@ -253,6 +253,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
               type="email"
               required
               autoFocus
+              autoComplete="email"
+              aria-label="Email address"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="Email address"
@@ -264,6 +266,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                   type={showPwd ? 'text' : 'password'}
                   required
                   minLength={6}
+                  autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                  aria-label="Password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Password (min 6 characters)"

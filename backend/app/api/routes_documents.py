@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import re
 import uuid
+from urllib.parse import quote
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 from sqlalchemy import select
@@ -12,13 +14,19 @@ from app.api.routes_auth import AuthUser, get_current_user
 from app.config import get_settings
 from app.database.db import get_db
 from app.document_processing.pdf_rag import ingest_uploaded_document
-from app.models.entities import PolicyDocument
+from app.models.entities import Conversation, PolicyDocument
 from app.schemas.schemas import PolicyDocumentSchema
 from app.services.observability import metrics
 from app.services.storage_service import delete_private_file, load_private_file, store_private_file
 from app.services.upload_security import validate_and_read_upload
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
+
+
+def safe_content_disposition(filename: str) -> str:
+    cleaned = re.sub(r'[\r\n"\\;]+', "_", (filename or "document").strip())[:180] or "document"
+    encoded = quote(cleaned, safe="")
+    return f"attachment; filename=\"{cleaned}\"; filename*=UTF-8''{encoded}"
 
 
 def _public_summary(raw_summary: dict | None) -> dict:
@@ -38,6 +46,11 @@ async def upload_policy_pdf(
 ):
     validated = await validate_and_read_upload(file)
     owner_id = user.uid
+
+    if conversation_id:
+        conv = db.get(Conversation, conversation_id)
+        if conv and conv.owner_id != owner_id:
+            raise HTTPException(status_code=403, detail="Access denied: Conversation belongs to another account")
 
     existing_docs = list(db.scalars(select(PolicyDocument).where(PolicyDocument.owner_id == owner_id)).all())
     dup_match = next(
@@ -126,7 +139,7 @@ def download_document(document_id: str, user: AuthUser = Depends(get_current_use
     return Response(
         content=raw,
         media_type="application/octet-stream",
-        headers={"Content-Disposition": f'attachment; filename="{doc.filename}"'},
+        headers={"Content-Disposition": safe_content_disposition(doc.filename)},
     )
 
 

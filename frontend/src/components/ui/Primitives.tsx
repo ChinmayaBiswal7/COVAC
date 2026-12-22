@@ -53,10 +53,20 @@ export const Modal: React.FC<ModalProps> = ({
   maxWidth = 'max-w-2xl',
   children,
 }) => {
+  React.useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
+  const titleId = React.useId();
   return (
     <AnimatePresence>
       {open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby={titleId}>
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -76,7 +86,7 @@ export const Modal: React.FC<ModalProps> = ({
           >
             <div className="flex items-start justify-between border-b border-zinc-100 px-6 py-4 dark:border-zinc-800">
               <div>
-                <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">{title}</h2>
+                <h2 id={titleId} className="text-base font-semibold text-zinc-900 dark:text-zinc-100">{title}</h2>
                 {subtitle && <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">{subtitle}</p>}
               </div>
               <button

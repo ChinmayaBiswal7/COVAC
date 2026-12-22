@@ -89,7 +89,7 @@ def calc_emi(principal: float, annual_rate_pct: float, years: float) -> dict[str
             "error": "Principal and years must be > 0, and interest rate >= 0.",
             "explanation": "### EMI Calculation Error\n\nLoan principal and tenure must be positive, and annual interest rate cannot be negative.",
         }
-    months = int(round(years * 12))
+    months = max(1, int(round(years * 12)))
     r = (annual_rate_pct / 100.0) / 12.0
     if r == 0:
         emi = principal / max(1, months)
@@ -117,6 +117,9 @@ def calc_emi(principal: float, annual_rate_pct: float, years: float) -> dict[str
 
 
 def calc_compound_interest(principal: float, annual_rate_pct: float, years: float) -> dict[str, Any]:
+    if principal <= 0 or years < 0 or annual_rate_pct <= -100:
+        metrics.inc("calc_validation_errors")
+        return {"calculator": "Compound Interest", "error": "Invalid compound interest inputs.", "explanation": "Principal must be > 0, years >= 0, and rate > -100%."}
     r = annual_rate_pct / 100.0
     amount = principal * ((1.0 + r) ** years)
     interest = amount - principal
@@ -135,7 +138,10 @@ def calc_compound_interest(principal: float, annual_rate_pct: float, years: floa
 
 
 def calc_sip(monthly_sip: float, annual_rate_pct: float, years: float) -> dict[str, Any]:
-    months = int(round(years * 12))
+    if monthly_sip <= 0 or years <= 0 or annual_rate_pct <= -100:
+        metrics.inc("calc_validation_errors")
+        return {"calculator": "SIP Future Value", "error": "Invalid SIP inputs.", "explanation": "Monthly SIP and years must be > 0, and rate > -100%."}
+    months = max(1, int(round(years * 12)))
     i = (annual_rate_pct / 100.0) / 12.0
     if i == 0:
         fv = monthly_sip * months
@@ -158,6 +164,9 @@ def calc_sip(monthly_sip: float, annual_rate_pct: float, years: float) -> dict[s
 
 
 def calc_real_return(nominal_pct: float, inflation_pct: float) -> dict[str, Any]:
+    if inflation_pct <= -100:
+        metrics.inc("calc_validation_errors")
+        return {"calculator": "Real (Inflation-Adjusted) Return", "error": "Inflation rate must be > -100%.", "explanation": "Inflation rate must be greater than -100%."}
     real = (((1.0 + nominal_pct / 100.0) / (1.0 + inflation_pct / 100.0)) - 1.0) * 100.0
     return {
         "calculator": "Real (Inflation-Adjusted) Return",
@@ -223,7 +232,7 @@ def try_run_financial_calculation(message: str) -> dict[str, Any] | None:
     q = message.lower()
     amounts = [
         _parse_amount(m.group(1), m.group(2))
-        for m in re.finditer(r"(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d+)?)\s*(cr|crore|crores|lakh|lakhs|lac|l|k|thousand)?", q)
+        for m in re.finditer(r"(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d+)?)\s*(?:(cr|crore|crores|lakh|lakhs|lac|l|k|thousand)\b)?", q)
         if m.group(1).replace(",", "").replace(".", "").isdigit()
     ]
     pcts = [float(m.group(1)) for m in re.finditer(r"(\d+(?:\.\d+)?)\s*%", q)]
@@ -265,15 +274,17 @@ def try_run_financial_calculation(message: str) -> dict[str, Any] | None:
     # Handle qualitative return judgment like "Is 12% return good?"
     if re.search(r"is\s+\d+(?:\.\d+)?\s*%?\s*(?:return|interest|cagr|roi)\s+good", q):
         rate_m = re.search(r"(\d+(?:\.\d+)?)", q)
+        rate_num = float(rate_m.group(1)) if rate_m else 12.0
         rate_str = f"{rate_m.group(1)}%" if rate_m else "a given"
+        real_at_6 = (((1.0 + rate_num / 100.0) / 1.06) - 1.0) * 100.0
         return {
             "calculator": "Return Evaluation Guide",
             "explanation": (
                 f"### Is {rate_str} Return Good?\n\n"
                 "Whether a return is \"good\" depends on **5 critical factors** — never look at the headline percentage alone:\n\n"
-                "1. **Risk taken:** 12% on a guaranteed bank deposit would be extraordinary (and rare/suspicious if promised), whereas 12% average CAGR on long-term equity funds comes with market volatility.\n"
+                f"1. **Risk taken:** {rate_str} on a guaranteed bank deposit would be extraordinary (and rare/suspicious if promised), whereas {rate_str} average CAGR on long-term equity funds comes with market volatility.\n"
                 "2. **Time horizon:** Short-term 1-year returns swing widely; multi-year returns should be checked via **CAGR** or **XIRR**.\n"
-                "3. **Inflation (Real Return):** If inflation is 6%, a 12% nominal return gives ~**5.66% real return**.\n"
+                f"3. **Inflation (Real Return):** If inflation is 6%, a {rate_str} nominal return gives ~**{real_at_6:.2f}% real return**.\n"
                 "4. **Taxes & fees:** Subtract **expense ratio** and **capital gains / slab tax** to see what you actually keep.\n"
                 "5. **Guaranteed vs. expected:** Market-linked returns are historical/illustrative expectations — never guaranteed."
             ),

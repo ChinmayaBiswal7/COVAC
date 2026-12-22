@@ -1285,7 +1285,12 @@ def maybe_hydrate_from_signed_snapshot(db: Session, owner_id: str, token: str | 
         b64, sig = token.strip().split(".", 1)
         if not hmac.compare_digest(sig, _sign_snapshot_bytes(b64)):
             return False
-        data = json.loads(zlib.decompress(base64.urlsafe_b64decode(b64.encode("ascii"))).decode("utf-8"))
+        raw_compressed = base64.urlsafe_b64decode(b64.encode("ascii"))
+        decomp = zlib.decompressobj()
+        decompressed = decomp.decompress(raw_compressed, max_length=2 * 1024 * 1024)
+        if decomp.unconsumed_tail:
+            return False
+        data = json.loads(decompressed.decode("utf-8"))
     except Exception:
         return False
 

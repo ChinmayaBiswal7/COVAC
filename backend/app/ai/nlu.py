@@ -596,8 +596,8 @@ def extract_requirements(
         req.category = "life"
 
     cur_prefix = r"(?:rs\.?|inr|usd|gbp|eur|sgd|aed|₹|\$|£|€)"
-    unit_cap = r"(cr|crore|crores|lakh|lakhs|lac|l|million|mn|m|k|thousand)"
-    unit_nc = r"(?:cr|crore|crores|lakh|lakhs|lac|l|million|mn|m|k|thousand)"
+    unit_cap = r"(?:(cr|crore|crores|lakh|lakhs|lac|l|million|mn|m|k|thousand)\b)"
+    unit_nc = r"(?:(?:cr|crore|crores|lakh|lakhs|lac|l|million|mn|m|k|thousand)\b)"
 
     inc_match = re.search(
         rf"(?:earn|income|salary|make|package)\s+(?:(?:is|of|around|about|approx\.?)\s+)*{cur_prefix}?\s*([\d,.]+)\s*{unit_cap}?",
@@ -777,7 +777,7 @@ def extract_requirements(
         req.existing_insurance = "None"
     elif any(k in q for k in ["already have", "existing policy", "have health insurance", "have life insurance", "have term insurance", "worth "]) or (q.strip() == "yes" and "existing_insurance" in asked):
         req.existing_insurance = "Yes"
-        worth_m = re.search(r"(?:worth|of|for)\s*(?:rs\.?|inr|₹)?\s*([\d,.]+)\s*(cr|crore|crores|lakh|lakhs|lac|l|k)?", q)
+        worth_m = re.search(r"(?:worth|of|for)\s*(?:rs\.?|inr|₹)?\s*([\d,.]+)\s*(?:(cr|crore|crores|lakh|lakhs|lac|l|k)\b)?", q)
         if worth_m:
             amt = _parse_indian_amount(worth_m.group(1), worth_m.group(2))
             if amt >= 10_000:

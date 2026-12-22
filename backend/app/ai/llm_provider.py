@@ -130,7 +130,7 @@ class LLMService:
                 gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
             r = await client.post(
                 f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent",
-                params={"key": api_key},
+                headers={"x-goog-api-key": api_key},
                 json={
                     "systemInstruction": {"parts": [{"text": system_prompt}]},
                     "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
@@ -225,7 +225,12 @@ class LLMService:
                         metrics.record_llm_call(prov, ok=True)
                         return out
                 except Exception as exc:
-                    is_transient = any(tok in str(exc).lower() for tok in ("timeout", "429", "rate", "503", "502", "connection"))
+                    if isinstance(exc, (httpx.TimeoutException, httpx.TransportError)):
+                        is_transient = True
+                    elif isinstance(exc, httpx.HTTPStatusError):
+                        is_transient = exc.response.status_code in {429, 502, 503, 504}
+                    else:
+                        is_transient = False
                     metrics.record_llm_call(prov, ok=False)
                     logger.warning("LLM provider '%s' attempt %d failed (%s): %s", prov, attempt + 1, task, type(exc).__name__)
                     if attempt == 0 and is_transient:
@@ -279,7 +284,7 @@ async def extract_document_text_vision(
             client = _get_http_client()
             r = await client.post(
                 f"https://generativelanguage.googleapis.com/v1beta/models/{gem_model}:generateContent",
-                params={"key": gem_key},
+                headers={"x-goog-api-key": gem_key},
                 json={
                     "contents": [
                         {
@@ -305,29 +310,37 @@ async def extract_document_text_vision(
 
         if oai_key and mime_type.startswith("image/"):
             b64 = base64.b64encode(file_bytes).decode("ascii")
-            async with httpx.AsyncClient(timeout=45.0) as client:
-                r = await client.post(
-                    f"{state['_oai_base'].rstrip('/')}/chat/completions",
-                    headers={"Authorization": f"Bearer {oai_key}"},
-                    json={
-                        "model": state.get("active_model") if state["active_provider"] == "openai" else "gpt-4o-mini",
-                        "messages": [
-                            {
-                                "role": "user",
-                                "content": [
-                                    {"type": "text", "text": ocr_prompt},
-                                    {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{b64}"}},
-                                ],
-                            }
-                        ],
-                        "temperature": 0.1,
-                    },
-                )
-                r.raise_for_status()
-                data = r.json()
-                txt = (data["choices"][0]["message"]["content"] or "").strip()
-                if txt:
-                    return txt
+            client = _get_http_client()
+            oai_model = state.get("active_model") if state["active_provider"] == "openai" else get_settings().openai_model
+            r = await client.post(
+                f"{state['_oai_base'].rstrip('/')}/chat/completions",
+                headers={"Authorization": f"Bearer {oai_key}"},
+                json={
+                    "model": oai_model,
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": [
+                                {"type": "text", "text": ocr_prompt},
+                                {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{b64}"}},
+                            ],
+                        }
+                    ],
+                    "temperature": 0.1,
+                },
+                timeout=float(get_settings().ocr_timeout_seconds),
+            )
+            r.raise_for_status()
+            data = r.json()
+            txt = (data["choices"][0]["message"]["content"] or "").strip()
+            if txt:
+                return txt
     except Exception as exc:
-        logger.warning("Vision OCR failed for %s: %s", filename, exc)
+        status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+        logger.warning(
+            "Vision OCR failed for %s (%s%s)",
+            filename,
+            type(exc).__name__,
+            f", status={status}" if status is not None else "",
+        )
     return None

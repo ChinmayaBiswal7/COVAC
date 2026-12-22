@@ -955,9 +955,13 @@ export const ProfileDashboardPage: React.FC<ProfileDashboardPageProps> = ({
                         'Permanently delete ALL your saved personal info, policies, family records, claims, payments, and vault documents?'
                       )
                     ) {
-                      await api.profile.deleteAccount();
-                      flash('All saved profile and insurance data deleted.');
-                      loadAll();
+                      try {
+                        await api.profile.deleteAccount();
+                        flash('All saved profile and insurance data deleted.');
+                        loadAll();
+                      } catch {
+                        flash('Could not delete account data right now. Please try again.');
+                      }
                     }
                   }}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 px-3 py-2 text-xs font-medium text-rose-600 hover:bg-rose-50 dark:border-rose-900/60 dark:hover:bg-rose-950/30"

@@ -95,7 +95,7 @@ def create_saved_comparison(
     summary = payload.ai_summary
     if not summary:
         comp = compare_plans(db, payload.plan_ids)
-        summary = comp.ai_summary if hasattr(comp, "ai_summary") else comp.ai_explanation
+        summary = comp.ai_explanation
     sc = SavedComparison(
         id=f"cmp_{uuid.uuid4().hex[:10]}",
         owner_id=user.uid,

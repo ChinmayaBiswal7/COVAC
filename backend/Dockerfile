@@ -20,5 +20,5 @@ RUN mkdir -p /app/app/data/raw /app/app/data/uploads && \
 USER covach
 EXPOSE 8080
 
-# Run Alembic DB migrations on startup if alembic is present, then launch Uvicorn
-CMD ["sh", "-c", "alembic upgrade head || true; exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080} --workers 1"]
+# Fail fast if Alembic migrations fail, then launch Uvicorn
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080} --workers 1"]

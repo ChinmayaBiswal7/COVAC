@@ -5,7 +5,9 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import threading
 import time
+from collections import OrderedDict
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
@@ -17,7 +19,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 _FIREBASE_APP_INIT = False
-_VERIFIED_TOKEN_CACHE: dict[str, tuple[float, "AuthUser"]] = {}
+_TOKEN_CACHE_LOCK = threading.Lock()
+_VERIFIED_TOKEN_CACHE: OrderedDict[str, tuple[float, "AuthUser"]] = OrderedDict()
 _MAX_TOKEN_CACHE_ENTRIES = 512
 
 
@@ -79,12 +82,14 @@ def verify_firebase_id_token(token: str) -> AuthUser:
     token_hash = ""
     if not settings.is_testing:
         token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
-        cached = _VERIFIED_TOKEN_CACHE.get(token_hash)
-        if cached:
-            expires_at, cached_user = cached
-            if now < expires_at:
-                return cached_user
-            _VERIFIED_TOKEN_CACHE.pop(token_hash, None)
+        with _TOKEN_CACHE_LOCK:
+            cached = _VERIFIED_TOKEN_CACHE.get(token_hash)
+            if cached:
+                expires_at, cached_user = cached
+                if now < expires_at:
+                    _VERIFIED_TOKEN_CACHE.move_to_end(token_hash)
+                    return cached_user
+                _VERIFIED_TOKEN_CACHE.pop(token_hash, None)
 
     try:
         from google.auth.exceptions import DefaultCredentialsError
@@ -119,17 +124,19 @@ def verify_firebase_id_token(token: str) -> AuthUser:
             detail="Email verification required. Check your inbox and verify your email before continuing.",
         )
 
-    is_admin = bool(decoded.get("admin") is True) or (email.lower() in settings.admin_email_set)
+    is_admin = bool(decoded.get("admin") is True) or (email_verified and email.lower() in settings.admin_email_set)
     auth_user = AuthUser(uid=uid, email=email, email_verified=email_verified, is_admin=is_admin)
 
     if not settings.is_testing and token_hash:
         raw_exp = decoded.get("exp")
-        exp_ts = float(raw_exp) if isinstance(raw_exp, (int, float)) else (now + 300.0)
-        ttl_until = min(now + 300.0, exp_ts - 10.0)
+        exp_ts = float(raw_exp) if isinstance(raw_exp, (int, float)) else (now + 60.0)
+        ttl_until = min(now + 60.0, exp_ts - 10.0)
         if ttl_until > now:
-            if len(_VERIFIED_TOKEN_CACHE) >= _MAX_TOKEN_CACHE_ENTRIES:
-                _VERIFIED_TOKEN_CACHE.clear()
-            _VERIFIED_TOKEN_CACHE[token_hash] = (ttl_until, auth_user)
+            with _TOKEN_CACHE_LOCK:
+                _VERIFIED_TOKEN_CACHE[token_hash] = (ttl_until, auth_user)
+                _VERIFIED_TOKEN_CACHE.move_to_end(token_hash)
+                while len(_VERIFIED_TOKEN_CACHE) > _MAX_TOKEN_CACHE_ENTRIES:
+                    _VERIFIED_TOKEN_CACHE.popitem(last=False)
 
     return auth_user
 

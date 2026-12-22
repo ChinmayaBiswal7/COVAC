@@ -58,7 +58,7 @@ def solve_irr_detailed(cashflows: list[float], max_iter: int = 200) -> dict[str,
         return total
 
     # Scan across broad rate grid [-0.95, 10.0] to bracket sign-change cleanly
-    grid = [-0.95, -0.75, -0.5, -0.25, -0.05, 0.0, 0.05, 0.12, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0]
+    grid = [-0.999, -0.99, -0.95, -0.75, -0.5, -0.25, -0.05, 0.0, 0.05, 0.12, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0]
     bracket = None
     for a, b in zip(grid, grid[1:]):
         fa, fb = npv(a), npv(b)
@@ -74,7 +74,7 @@ def solve_irr_detailed(cashflows: list[float], max_iter: int = 200) -> dict[str,
     for _ in range(max_iter):
         mid = (low + high) / 2.0
         f_mid = npv(mid)
-        if abs(f_mid) < 1e-6:
+        if abs(f_mid) < 1e-6 or abs(high - low) < 1e-9:
             return {
                 "irr_pct": round(mid * 100.0, 2),
                 "multiple_roots_possible": multiple_roots,
@@ -121,7 +121,7 @@ def solve_xirr_detailed(dated_cashflows: list[tuple[date, float]]) -> dict[str, 
     def xnpv(rate: float) -> float:
         return sum(cf / ((1.0 + rate) ** ((d - d0).days / 365.0)) for d, cf in merged)
 
-    grid = [-0.95, -0.75, -0.5, -0.25, -0.05, 0.0, 0.05, 0.12, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0]
+    grid = [-0.999, -0.99, -0.95, -0.75, -0.5, -0.25, -0.05, 0.0, 0.05, 0.12, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0]
     bracket = None
     for a, b in zip(grid, grid[1:]):
         fa, fb = xnpv(a), xnpv(b)
@@ -137,7 +137,7 @@ def solve_xirr_detailed(dated_cashflows: list[tuple[date, float]]) -> dict[str, 
     for _ in range(200):
         mid = (low + high) / 2.0
         f_mid = xnpv(mid)
-        if abs(f_mid) < 1e-5:
+        if abs(f_mid) < 1e-5 or abs(high - low) < 1e-9:
             return {
                 "xirr_pct": round(mid * 100.0, 2),
                 "multiple_roots_possible": multiple_roots,
@@ -162,26 +162,31 @@ def solve_xirr(dated_cashflows: list[tuple[date, float]]) -> float | None:
 
 
 def _extract_all_inr_amounts(text: str) -> list[float]:
-    results: list[float] = []
+    spans: list[tuple[int, int, float]] = []
+
+    def _add_if_new(start: int, end: int, val: float) -> None:
+        if any(not (end <= s or start >= e) for s, e, _ in spans):
+            return
+        spans.append((start, end, val))
+
     for m in re.finditer(
-        r"(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d+)?)\s*(cr|crore|crores|lakh|lakhs|lac|l|k|thousand)?",
+        r"(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d+)?)\s*(?:(cr|crore|crores|lakh|lakhs|lac|l|k|thousand)\b)?",
         text,
         re.IGNORECASE,
     ):
         raw = m.group(1).replace(",", "")
         if raw.replace(".", "").isdigit():
-            results.append(_parse_amount(raw, m.group(2)))
-    if not results:
-        for m in re.finditer(r"\b([\d,]+(?:\.\d+)?)\s*(cr|crore|crores|lakh|lakhs|lac|k|thousand)\b", text, re.IGNORECASE):
-            raw = m.group(1).replace(",", "")
-            if raw.replace(".", "").isdigit():
-                results.append(_parse_amount(raw, m.group(2)))
-    if not results:
-        for m in re.finditer(r"\b(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d{4,}(?:\.\d+)?)\b", text):
-            raw = m.group(1).replace(",", "")
-            if raw.replace(".", "").isdigit():
-                results.append(float(raw))
-    return results
+            _add_if_new(m.start(), m.end(), _parse_amount(raw, m.group(2)))
+    for m in re.finditer(r"\b([\d,]+(?:\.\d+)?)\s*(cr|crore|crores|lakh|lakhs|lac|k|thousand)\b", text, re.IGNORECASE):
+        raw = m.group(1).replace(",", "")
+        if raw.replace(".", "").isdigit():
+            _add_if_new(m.start(), m.end(), _parse_amount(raw, m.group(2)))
+    for m in re.finditer(r"\b(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d{4,}(?:\.\d+)?)\b", text):
+        raw = m.group(1).replace(",", "")
+        if raw.replace(".", "").isdigit():
+            _add_if_new(m.start(), m.end(), float(raw))
+    spans.sort(key=lambda x: x[0])
+    return [val for _, _, val in spans]
 
 
 def _extract_tenure_years(text: str, default: int = 20) -> int:
@@ -476,10 +481,9 @@ def calculate_value_created(
         comparable_verified = False
         basis_note = "Coverage or terms differ — a lower premium with reduced protection CANNOT be treated as net additional value."
 
-    raw_diff = abs(baseline_val - alternative_val)
-    # If baseline was actually cheaper than alternative, positive value is 0 unless outcome is higher maturity
+    # If alternative has LOWER maturity than baseline, net additional value is 0 (never charge a fee on a loss!)
     if "maturity" in low or "return" in low or "corpus" in low:
-        gross_diff = max(0.0, alternative_val - baseline_val) if alternative_val > baseline_val else raw_diff
+        gross_diff = max(0.0, alternative_val - baseline_val)
         metric_type = "Net Maturity / Outcome Advantage"
     else:
         gross_diff = max(0.0, baseline_val - alternative_val)

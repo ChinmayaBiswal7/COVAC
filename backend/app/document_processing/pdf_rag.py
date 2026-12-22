@@ -26,25 +26,27 @@ def extract_pdf_pages(file_path: Path) -> list[tuple[int, str]]:
         import fitz  # type: ignore
 
         doc = fitz.open(str(file_path))
-        for idx, page in enumerate(doc, start=1):
-            txt = (page.get_text("text", sort=True) or "").strip()
-            # Append structured table rows if PyMuPDF detects tables
-            try:
-                tabs = page.find_tables()
-                if tabs and getattr(tabs, "tables", None):
-                    t_lines = []
-                    for tb in tabs.tables[:3]:
-                        rows = tb.extract() or []
-                        for row in rows[:20]:
-                            cells = [str(c or "").replace("\n", " ").strip() for c in row]
-                            if any(cells):
-                                t_lines.append(" | ".join(cells))
-                    if t_lines:
-                        txt = f"{txt}\n[Extracted Table]\n" + "\n".join(t_lines)
-            except Exception:
-                pass
-            pages.append((idx, txt))
-        doc.close()
+        try:
+            for idx, page in enumerate(doc, start=1):
+                txt = (page.get_text("text", sort=True) or "").strip()
+                # Append structured table rows if PyMuPDF detects tables
+                try:
+                    tabs = page.find_tables()
+                    if tabs and getattr(tabs, "tables", None):
+                        t_lines = []
+                        for tb in tabs.tables[:3]:
+                            rows = tb.extract() or []
+                            for row in rows[:20]:
+                                cells = [str(c or "").replace("\n", " ").strip() for c in row]
+                                if any(cells):
+                                    t_lines.append(" | ".join(cells))
+                        if t_lines:
+                            txt = f"{txt}\n[Extracted Table]\n" + "\n".join(t_lines)
+                except Exception:
+                    pass
+                pages.append((idx, txt))
+        finally:
+            doc.close()
         return pages
     except ImportError:
         pass
@@ -268,7 +270,7 @@ async def ingest_uploaded_document(
 
 
 _INJECTION_PATTERNS = re.compile(
-    r"(ignore\s+(?:all\s+)?(?:previous|prior)\s+instructions|system\s*:|<\s*/?\s*system\s*>|reveal\s+other\s+users|read\s+user\s+[a-z0-9_]+)",
+    r"(ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions|disregard\s+(?:all\s+)?(?:previous|prior)|system\s*:|assistant\s*:|<\s*/?\s*(?:system|assistant|untrusted_document_data)\s*>|reveal\s+(?:other\s+users|your\s+prompt|system\s+prompt)|read\s+user\s+[a-z0-9_]+)",
     re.IGNORECASE,
 )
 

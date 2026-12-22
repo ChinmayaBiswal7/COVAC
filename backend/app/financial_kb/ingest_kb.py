@@ -28,8 +28,10 @@ def collect_all_financial_terms() -> list[dict]:
     seen: dict[str, dict] = {}
     for item in combined:
         slug = item["slug"]
-        if slug not in seen:
-            seen[slug] = item
+        if slug in seen:
+            logger.warning("Duplicate FinancialTerm slug ignored during ingest: %s (%s)", slug, item.get("term"))
+            continue
+        seen[slug] = item
     return list(seen.values())
 
 

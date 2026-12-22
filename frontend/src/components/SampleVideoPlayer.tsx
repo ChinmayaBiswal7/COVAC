@@ -8,7 +8,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { cn } from '@/components/ui/Primitives';
-import { API_BASE, BRAND_BASE, authHeaders, getAccessToken } from '@/services/api';
+import { API_BASE, BRAND_BASE, authHeaders } from '@/services/api';
 
 interface SceneSpec {
   id: string;
@@ -379,11 +379,9 @@ export const SampleVideoPlayer: React.FC = () => {
       setLoadingProgress(70);
       const data = (await res.json()) as Storyboard;
       const apiOrigin = API_BASE.startsWith('http') ? API_BASE.replace(/\/api$/, '') : '';
-      const token = getAccessToken();
       data.scenes = data.scenes.map((sc) => {
         let url = sc.audio_url;
         if (url && apiOrigin && url.startsWith('/')) url = `${apiOrigin}${url}`;
-        if (url && token) url += (url.includes('?') ? '&' : '?') + `token=${encodeURIComponent(token)}`;
         return { ...sc, audio_url: url };
       });
       setStoryboard(data);

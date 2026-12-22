@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Generator
 from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.pool import NullPool
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import get_settings
@@ -27,6 +28,11 @@ def _build_engine(database_url: str | None = None):
     url = _normalize_database_url(database_url or settings.database_url)
     if url.startswith("sqlite"):
         return create_engine(url, connect_args={"check_same_thread": False}, future=True)
+    # Use NullPool on serverless so ephemeral lambdas never exhaust Neon connection limits
+    from app.config import IS_SERVERLESS
+
+    if IS_SERVERLESS:
+        return create_engine(url, poolclass=NullPool, future=True)
     return create_engine(url, pool_pre_ping=True, pool_size=5, max_overflow=10, future=True)
 
 
@@ -39,6 +45,7 @@ def _ensure_backward_compatible_columns(target_engine) -> None:
     """Non-destructively add new security/ownership columns to existing dev SQLite tables."""
     insp = inspect(target_engine)
     tables = set(insp.get_table_names())
+    bool_default = "1" if target_engine.dialect.name == "sqlite" else "TRUE"
     add_columns = [
         ("conversations", "owner_id", "VARCHAR(128) DEFAULT 'default'"),
         ("policy_documents", "owner_id", "VARCHAR(128) DEFAULT 'default'"),
@@ -46,7 +53,7 @@ def _ensure_backward_compatible_columns(target_engine) -> None:
         ("saved_comparisons", "owner_id", "VARCHAR(128) DEFAULT 'default'"),
         ("recommendation_feedback", "owner_id", "VARCHAR(128) DEFAULT 'default'"),
         ("tracked_policies", "owner_id", "VARCHAR(128) DEFAULT 'default'"),
-        ("user_profiles", "ai_consent_accepted", "BOOLEAN DEFAULT 1"),
+        ("user_profiles", "ai_consent_accepted", f"BOOLEAN DEFAULT {bool_default}"),
         ("user_profiles", "ai_consent_at", "VARCHAR(40) DEFAULT ''"),
     ]
     with target_engine.begin() as conn:

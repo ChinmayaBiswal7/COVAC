@@ -168,6 +168,7 @@ def handle_post_purchase_support(
     user_message: str,
     docs: list[PolicyDocument],
     req: UserRequirements,
+    owner_id: str = "default",
 ) -> dict[str, Any]:
     """Save/organize purchased policies, answer schedule/milestone questions, and set reminders ONLY on explicit user request."""
     low = user_message.lower()
@@ -182,9 +183,15 @@ def handle_post_purchase_support(
             latest = docs[-1]
             prof = _parse_document_profile(latest)
             ren_snip = _extract_renewal_date_snippet(latest)
-            existing = db.scalar(select(TrackedPolicy).where(TrackedPolicy.document_id == latest.id))
+            existing = db.scalar(
+                select(TrackedPolicy).where(
+                    TrackedPolicy.document_id == latest.id,
+                    TrackedPolicy.owner_id == owner_id,
+                )
+            )
             if not existing:
                 rec = TrackedPolicy(
+                    owner_id=owner_id,
                     insurer=latest.filename.split(".")[0][:80],
                     policy_name=latest.filename,
                     category=prof.detected_category.lower(),
@@ -204,7 +211,11 @@ def handle_post_purchase_support(
                     existing.reminder_requested = True
                 db.commit()
         elif extracted_date or "bought" in low or "purchased" in low or "track" in low or explicit_reminder_requested:
-            latest_tp = db.scalar(select(TrackedPolicy).order_by(TrackedPolicy.created_at.desc()))
+            latest_tp = db.scalar(
+                select(TrackedPolicy)
+                .where(TrackedPolicy.owner_id == owner_id)
+                .order_by(TrackedPolicy.created_at.desc())
+            )
             if latest_tp and ("update" in low or explicit_reminder_requested or extracted_date):
                 if extracted_date:
                     latest_tp.renewal_date_text = extracted_date
@@ -213,6 +224,7 @@ def handle_post_purchase_support(
                 db.commit()
             else:
                 rec = TrackedPolicy(
+                    owner_id=owner_id,
                     insurer="User-Added Policy",
                     policy_name=f"{(req.category or 'Insurance').title()} Policy",
                     category=req.category or "health",
@@ -225,7 +237,14 @@ def handle_post_purchase_support(
                 db.add(rec)
                 db.commit()
 
-    tracked = list(db.scalars(select(TrackedPolicy).order_by(TrackedPolicy.created_at.desc()).limit(10)).all())
+    tracked = list(
+        db.scalars(
+            select(TrackedPolicy)
+            .where(TrackedPolicy.owner_id == owner_id)
+            .order_by(TrackedPolicy.created_at.desc())
+            .limit(10)
+        ).all()
+    )
     reminder_note = (
         "Renewal reminder preference recorded on your policy record (note: automated email/push notification delivery is not wired in this local prototype — confirm via your insurer calendar)."
         if explicit_reminder_requested
@@ -287,6 +306,7 @@ def run_renewal_intelligence(
     user_message: str,
     docs: list[PolicyDocument],
     req: UserRequirements,
+    owner_id: str = "default",
 ) -> dict[str, Any]:
     """Explain renewal timing, continuity/NCB preservation, grace period, and portability rules."""
     date_mentioned = _extract_month_or_date_phrase(user_message)
@@ -297,7 +317,12 @@ def run_renewal_intelligence(
 
     if docs:
         latest = docs[-1]
-        existing = db.scalar(select(TrackedPolicy).where(TrackedPolicy.document_id == latest.id))
+        existing = db.scalar(
+            select(TrackedPolicy).where(
+                TrackedPolicy.document_id == latest.id,
+                TrackedPolicy.owner_id == owner_id,
+            )
+        )
         if existing and (date_mentioned or doc_renewal):
             existing.renewal_date_text = date_mentioned or doc_renewal[:110]
             db.commit()

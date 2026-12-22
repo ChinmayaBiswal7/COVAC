@@ -95,6 +95,19 @@ def get_personal_profile(request: Request, db: Session = Depends(get_db)):
     return serialize_profile(get_or_create_profile(db, owner_id))
 
 
+def _safe_avatar_url(raw: str) -> str:
+    val = (raw or "").strip()[:250000]
+    if not val:
+        return ""
+    low = val.lower()
+    if low.startswith("https://") or low.startswith("data:image/png;base64,") or low.startswith("data:image/jpeg;base64,") or low.startswith("data:image/webp;base64,"):
+        return val
+    raise HTTPException(
+        status_code=400,
+        detail="Avatar must be an https:// URL or a PNG/JPEG/WebP image data URI.",
+    )
+
+
 @router.put("/personal", response_model=UserProfileSchema)
 def update_personal_profile(payload: UserProfileSchema, request: Request, db: Session = Depends(get_db)):
     owner_id = get_current_owner_id(request)
@@ -105,7 +118,7 @@ def update_personal_profile(payload: UserProfileSchema, request: Request, db: Se
 
     row = get_or_create_profile(db, owner_id)
     row.full_name = payload.full_name.strip()
-    row.avatar_url = payload.avatar_url.strip()[:250000]  # limit avatar data URL size safely
+    row.avatar_url = _safe_avatar_url(payload.avatar_url)
     row.date_of_birth = payload.date_of_birth.strip()
     row.gender = payload.gender.strip()
     # Keep verified flag intact unless email changed (never falsely claim verified email!)
@@ -178,6 +191,8 @@ def list_policies(
 @router.post("/policies", response_model=UserPolicySchema)
 def create_policy(payload: UserPolicyIn, request: Request, db: Session = Depends(get_db)):
     owner_id = get_current_owner_id(request)
+    if payload.document_id:
+        _require_owned(db.get(PolicyDocument, payload.document_id), owner_id, "Linked document")
     # Never allow client to assert insurer_verified without authorized source
     ver_source = payload.verification_source
     if ver_source == "insurer_verified":
@@ -238,6 +253,8 @@ def create_policy(payload: UserPolicyIn, request: Request, db: Session = Depends
 def update_policy(policy_id: str, payload: UserPolicyIn, request: Request, db: Session = Depends(get_db)):
     owner_id = get_current_owner_id(request)
     row = _require_owned(db.get(UserPolicy, policy_id), owner_id, "Policy")
+    if payload.document_id:
+        _require_owned(db.get(PolicyDocument, payload.document_id), owner_id, "Linked document")
     ver_source = row.verification_source if payload.verification_source == "insurer_verified" else payload.verification_source
 
     row.policy_name = payload.policy_name.strip()
@@ -329,21 +346,16 @@ async def extract_policy_preview(
             if stored_ref:
                 delete_private_file(owner_id, stored_ref)
             raise
+        except Exception as exc:
+            db.rollback()
+            if stored_ref:
+                delete_private_file(owner_id, stored_ref)
+            raise HTTPException(status_code=422, detail="Could not extract policy fields from this document.") from exc
         finally:
             tmp_path.unlink(missing_ok=True)
 
     if document_id:
-        vdoc = db.scalar(
-            select(VaultDocument).where(VaultDocument.owner_id == owner_id, VaultDocument.document_id == document_id)
-        )
-        # Allow referencing document only if owned in vault
-        if not vdoc:
-            other = db.scalar(select(VaultDocument).where(VaultDocument.document_id == document_id))
-            if other and other.owner_id != owner_id:
-                raise HTTPException(status_code=403, detail="Access denied: Document belongs to another profile")
-        doc = db.get(PolicyDocument, document_id)
-        if not doc:
-            raise HTTPException(status_code=404, detail="Document not found")
+        doc = _require_owned(db.get(PolicyDocument, document_id), owner_id, "Document")
         return extract_policy_fields_from_document(doc)
 
     raise HTTPException(status_code=400, detail="Provide a file upload or document_id")
@@ -474,6 +486,8 @@ def add_claim(payload: UserClaimIn, request: Request, db: Session = Depends(get_
 def update_claim(claim_id: str, payload: UserClaimIn, request: Request, db: Session = Depends(get_db)):
     owner_id = get_current_owner_id(request)
     row = _require_owned(db.get(UserClaim, claim_id), owner_id, "Claim")
+    if payload.policy_id:
+        _require_owned(db.get(UserPolicy, payload.policy_id), owner_id, "Linked policy")
     row.policy_id = payload.policy_id
     row.policy_name_snapshot = payload.policy_name_snapshot.strip()
     row.insurer = payload.insurer.strip()
@@ -571,6 +585,8 @@ def add_payment(payload: PremiumPaymentIn, request: Request, db: Session = Depen
         pname = pname or pol.policy_name
         insurer = insurer or pol.insurer
         cat = pol.category  # type: ignore[assignment]
+    if payload.receipt_document_id:
+        _require_owned(db.get(PolicyDocument, payload.receipt_document_id), owner_id, "Receipt document")
 
     row = PremiumPayment(
         owner_id=owner_id,
@@ -606,6 +622,8 @@ def delete_payment(payment_id: str, request: Request, db: Session = Depends(get_
 
 
 def _serialize_vault_doc(v: VaultDocument, db: Session) -> VaultDocumentSchema:
+    from app.api.routes_documents import _public_summary
+
     pol = db.get(UserPolicy, v.policy_id) if v.policy_id else None
     pdoc = db.get(PolicyDocument, v.document_id)
     return VaultDocumentSchema(
@@ -621,7 +639,7 @@ def _serialize_vault_doc(v: VaultDocument, db: Session) -> VaultDocumentSchema:
         processing_status=v.processing_status,
         extraction_status=v.extraction_status,
         notes=v.notes,
-        summary=dict(pdoc.summary_json or {}) if pdoc else {},
+        summary=_public_summary(pdoc.summary_json) if pdoc else {},
         uploaded_at=v.uploaded_at,
     )
 
@@ -689,6 +707,11 @@ async def upload_vault_document(
         if stored_ref:
             delete_private_file(owner_id, stored_ref)
         raise
+    except Exception as exc:
+        db.rollback()
+        if stored_ref:
+            delete_private_file(owner_id, stored_ref)
+        raise HTTPException(status_code=422, detail="Could not parse the uploaded vault document.") from exc
     finally:
         tmp_path.unlink(missing_ok=True)
 
@@ -723,10 +746,12 @@ def download_vault_document(vault_id: str, request: Request, db: Session = Depen
     raw = load_private_file(owner_id, row.stored_filename)
     if raw is None:
         raise HTTPException(status_code=404, detail="Stored file not found.")
+    from app.api.routes_documents import safe_content_disposition
+
     return Response(
         content=raw,
         media_type=row.file_type or "application/octet-stream",
-        headers={"Content-Disposition": f'attachment; filename="{row.filename}"'},
+        headers={"Content-Disposition": safe_content_disposition(row.filename)},
     )
 
 
@@ -736,7 +761,20 @@ def delete_vault_document(vault_id: str, request: Request, db: Session = Depends
     row = _require_owned(db.get(VaultDocument, vault_id), owner_id, "Document")
     if row.stored_filename:
         delete_private_file(owner_id, row.stored_filename)
+    doc_id = row.document_id
     db.delete(row)
+    # Remove underlying extracted PolicyDocument PII if owned and not referenced by any other vault row
+    if doc_id:
+        remaining = db.scalar(
+            select(VaultDocument).where(VaultDocument.document_id == doc_id, VaultDocument.id != vault_id)
+        )
+        if not remaining:
+            pdoc = db.get(PolicyDocument, doc_id)
+            if pdoc and pdoc.owner_id == owner_id:
+                pdoc_ref = str((pdoc.summary_json or {}).get("stored_ref") or "")
+                if pdoc_ref and pdoc_ref != row.stored_filename:
+                    delete_private_file(owner_id, pdoc_ref)
+                db.delete(pdoc)
     db.commit()
     return {"deleted": True, "id": vault_id}
 
@@ -846,8 +884,9 @@ def delete_all_profile_data(request: Request, db: Session = Depends(get_db)):
     db.execute(delete(RecommendationFeedback).where(RecommendationFeedback.owner_id == owner_id))
     db.execute(delete(TrackedPolicy).where(TrackedPolicy.owner_id == owner_id))
     db.execute(delete(FamilyProfile).where(FamilyProfile.id == owner_id))
-    from app.models.entities import ProfileSyncMeta, UserPreference, UserProfile
+    from app.models.entities import PrivateFileBlob, ProfileSyncMeta, UserPreference, UserProfile
 
+    db.execute(delete(PrivateFileBlob).where(PrivateFileBlob.owner_id == owner_id))
     db.execute(delete(UserPreference).where(UserPreference.id == owner_id))
     db.execute(delete(UserProfile).where(UserProfile.id == owner_id))
     db.execute(delete(ProfileSyncMeta).where(ProfileSyncMeta.owner_id == owner_id))

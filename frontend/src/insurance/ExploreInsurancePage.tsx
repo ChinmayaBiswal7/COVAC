@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Database, RefreshCw, Search } from 'lucide-react';
+import { Database, Search } from 'lucide-react';
 import { Badge, cn } from '@/components/ui/Primitives';
 import { PlanCard } from '@/insurance/PlanCard';
 import { api } from '@/services/api';
@@ -36,7 +36,6 @@ export const ExploreInsurancePage: React.FC<ExploreInsurancePageProps> = ({
   const [datasets, setDatasets] = useState<DatasetStatus[]>([]);
   const [medical, setMedical] = useState<MedicalCostInsights | null>(null);
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
 
   const loadData = async () => {
     setLoading(true);
@@ -49,6 +48,8 @@ export const ExploreInsurancePage: React.FC<ExploreInsurancePageProps> = ({
       setPlans(planList);
       setDatasets(dsList);
       setMedical(medData);
+    } catch {
+      setPlans([]);
     } finally {
       setLoading(false);
     }
@@ -62,16 +63,6 @@ export const ExploreInsurancePage: React.FC<ExploreInsurancePageProps> = ({
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     loadData();
-  };
-
-  const handleRefreshDatasets = async () => {
-    setRefreshing(true);
-    try {
-      await api.refreshDatasets();
-      await loadData();
-    } finally {
-      setRefreshing(false);
-    }
   };
 
   return (
@@ -211,14 +202,6 @@ export const ExploreInsurancePage: React.FC<ExploreInsurancePageProps> = ({
               <Database className="h-4 w-4 text-blue-600" />
               <h3 className="text-sm font-semibold">Data Pipeline &amp; Source Classification</h3>
             </div>
-            <button
-              onClick={handleRefreshDatasets}
-              disabled={refreshing}
-              className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1 text-[11px] font-medium hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
-            >
-              <RefreshCw className={cn('h-3 w-3', refreshing && 'animate-spin')} />
-              Re-ingest
-            </button>
           </div>
           <div className="mt-3 space-y-2.5">
             {datasets.map((ds) => (

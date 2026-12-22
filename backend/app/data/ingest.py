@@ -342,7 +342,7 @@ def ingest_kaggle_marketplace(db: Session, force: bool = False, max_rows: int = 
                 plan_name=str(row.PlanMarketingName).strip()[:240],
                 category="health",
                 premium=None,  # Not manufactured; PlanAttributes.csv does not contain rate-table premiums
-                coverage=row.moop_ind if pd.notna(row.moop_ind) else None,
+                coverage=None,  # MOOP is patient out-of-pocket cap, not insurer coverage limit
                 currency="USD",
                 policy_duration=f"Plan Year {int(row.BusinessYear)}" if pd.notna(row.BusinessYear) else "1 year",
                 benefits_json=benefits,

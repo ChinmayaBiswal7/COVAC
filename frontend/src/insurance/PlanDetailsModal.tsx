@@ -54,7 +54,7 @@ export const PlanDetailsModal: React.FC<PlanDetailsModalProps> = ({
           <div className="rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
             <span className="text-[11px] text-zinc-500">Deductible</span>
             <p className="mt-1 text-base font-semibold">
-              {plan.deductible === 0 ? '₹0 (None)' : formatMoney(plan.deductible, plan.currency)}
+              {plan.deductible === 0 ? `${formatMoney(0, plan.currency)} (None)` : formatMoney(plan.deductible, plan.currency)}
             </p>
           </div>
           <div className="rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">

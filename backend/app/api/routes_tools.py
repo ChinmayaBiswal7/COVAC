@@ -92,7 +92,7 @@ def health_check(
 ):
     _verify_owned_docs(db, payload.document_ids, user.uid)
     save_family_profile(payload.profile, user=user, db=db)
-    return run_insurance_health_check(db, payload.profile, payload.document_ids)
+    return run_insurance_health_check(db, payload.profile, payload.document_ids, strict_doc_ids=True, owner_id=user.uid)
 
 
 @router.post("/policy-diff", response_model=PolicyDiffResponse)
@@ -128,7 +128,7 @@ async def claim_assist(
     db: Session = Depends(get_db),
 ):
     _verify_owned_docs(db, payload.document_ids, user.uid)
-    return await run_claim_assistant(db, payload.question, payload.document_ids)
+    return await run_claim_assistant(db, payload.question, payload.document_ids, owner_id=user.uid)
 
 
 @router.post("/red-flags", response_model=RedFlagResponse)

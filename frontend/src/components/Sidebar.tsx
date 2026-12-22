@@ -236,7 +236,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       onDeleteConversation(conv.id);
                     }}
                     title="Delete conversation"
-                    className="ml-1 rounded p-1 text-zinc-400 opacity-0 transition hover:text-red-500 group-hover:opacity-100"
+                    aria-label={`Delete conversation ${conv.title}`}
+                    className="ml-1 rounded p-1 text-zinc-400 opacity-0 transition hover:text-red-500 focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100"
                   >
                     <Trash2 className="h-3 w-3" />
                   </button>

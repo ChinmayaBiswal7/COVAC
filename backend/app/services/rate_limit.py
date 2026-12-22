@@ -22,20 +22,25 @@ class HybridRateLimiter:
         self._lock = threading.Lock()
         self._hits: dict[str, deque[float]] = defaultdict(deque)
         self._daily_counts: dict[str, int] = defaultdict(int)
+        self._last_prune: float = 0.0
         self._redis = None
-        self._redis_checked = False
+        self._redis_checked_at: float = 0.0
         self._rest_client: httpx.Client | None = None
         self._rest_url: str = ""
         self._rest_token: str = ""
-        self._rest_checked = False
+        self._rest_checked: bool = False
 
     def _get_redis(self):
         settings = get_settings()
         if settings.is_testing:
             return None
-        if self._redis_checked:
+        if self._redis is not None:
             return self._redis
-        self._redis_checked = True
+        now = time.time()
+        # Retry Redis after 30s if cold-start ping failed instead of latching permanently
+        if self._redis_checked_at and (now - self._redis_checked_at) < 30.0:
+            return None
+        self._redis_checked_at = now
         url = settings.redis_url
         if not url:
             return None
@@ -109,6 +114,15 @@ class HybridRateLimiter:
         now = time.time()
         cutoff = now - window_seconds
         with self._lock:
+            if (now - self._last_prune) > 60.0 or len(self._hits) > 2048:
+                stale_keys = [k for k, dq in self._hits.items() if not dq or dq[-1] < cutoff]
+                for sk in stale_keys:
+                    self._hits.pop(sk, None)
+                today_suffix = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+                old_days = [k for k in self._daily_counts if not k.endswith(today_suffix)]
+                for ok in old_days:
+                    self._daily_counts.pop(ok, None)
+                self._last_prune = now
             q = self._hits[key]
             while q and q[0] < cutoff:
                 q.popleft()
@@ -125,8 +139,7 @@ class HybridRateLimiter:
         if r is not None:
             try:
                 count = int(r.incr(key))
-                if count == 1:
-                    r.expire(key, 86400 + 300)
+                r.expire(key, 86400 + 300)
                 return count <= limit, max(0, limit - count)
             except Exception:
                 pass

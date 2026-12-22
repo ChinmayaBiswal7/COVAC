@@ -58,7 +58,7 @@ INSURANCE_TERMS: list[dict] = [
         detailed="An insurance premium is the consideration paid to an insurer in exchange for transferring specific financial risks during the policy term.",
         why="If you stop paying the premium beyond the grace period, coverage can lapse.",
         example="Paying ₹15,000 a year for a ₹10 Lakh family health cover.",
-        num="Annual Premium = ₹15,000 + 18% GST (if applicable) = ₹17,700 total outlay.",
+        num="Annual Premium = ₹15,000 (0% GST exempt for individual/family health & individual life policies in India since Sept 22, 2025; group/motor policies attract 18% GST).",
         related=["Grace Period", "Policy Term", "Sum Insured"],
         misconceptions=["Paying a premium does not automatically mean you get that money back unless it is a savings/return-of-premium plan."],
     ),

@@ -91,6 +91,8 @@ function CovachWorkspace({ onLock }: { onLock: () => void }) {
   const [requirements, setRequirements] = useState<UserRequirements>(EMPTY_REQUIREMENTS);
 
   const [sending, setSending] = useState(false);
+  const streamAbortRef = React.useRef<AbortController | null>(null);
+  const streamSeqRef = React.useRef(0);
   const [voiceAutoSpeak, setVoiceAutoSpeak] = useState(false);
   const [uploadingPdf, setUploadingPdf] = useState(false);
   const [attachedDocs, setAttachedDocs] = useState<PolicyDocument[]>([]);
@@ -146,8 +148,17 @@ function CovachWorkspace({ onLock }: { onLock: () => void }) {
   }, []);
 
   useEffect(() => {
-    refreshConversations(searchQuery);
+    const t = setTimeout(() => {
+      refreshConversations(searchQuery);
+    }, 220);
+    return () => clearTimeout(t);
   }, [refreshConversations, searchQuery]);
+
+  useEffect(() => {
+    return () => {
+      streamAbortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     refreshSavedIds();
@@ -167,6 +178,9 @@ function CovachWorkspace({ onLock }: { onLock: () => void }) {
   };
 
   const handleNewChat = () => {
+    streamAbortRef.current?.abort();
+    streamSeqRef.current += 1;
+    setSending(false);
     setActiveConvId(null);
     setMessages([]);
     setRequirements(EMPTY_REQUIREMENTS);
@@ -175,20 +189,31 @@ function CovachWorkspace({ onLock }: { onLock: () => void }) {
   };
 
   const handleSelectConversation = async (id: string) => {
-    const detail = await api.getConversation(id);
-    setActiveConvId(detail.id);
-    setMessages(detail.messages);
-    setRequirements(detail.requirements);
-    setAttachedDocs([]);
-    setActiveView('chat');
+    streamAbortRef.current?.abort();
+    streamSeqRef.current += 1;
+    setSending(false);
+    try {
+      const detail = await api.getConversation(id);
+      setActiveConvId(detail.id);
+      setMessages(detail.messages);
+      setRequirements(detail.requirements);
+      setAttachedDocs([]);
+      setActiveView('chat');
+    } catch {
+      // keep current state on fetch error
+    }
   };
 
   const handleDeleteConversation = async (id: string) => {
-    await api.deleteConversation(id);
-    if (activeConvId === id) {
-      handleNewChat();
+    try {
+      await api.deleteConversation(id);
+      if (activeConvId === id) {
+        handleNewChat();
+      }
+      refreshConversations(searchQuery);
+    } catch {
+      // ignore failed delete cleanly
     }
-    refreshConversations(searchQuery);
   };
 
   const handleSendMessage = async (
@@ -243,6 +268,10 @@ function CovachWorkspace({ onLock }: { onLock: () => void }) {
     });
 
     const docIdsToSend = options?.docIdsOverride ?? (options?.newChat ? [] : attachedDocs.map((d) => d.id));
+    streamAbortRef.current?.abort();
+    const controller = new AbortController();
+    streamAbortRef.current = controller;
+    const reqId = ++streamSeqRef.current;
 
     try {
       await api.streamChat(
@@ -255,10 +284,12 @@ function CovachWorkspace({ onLock }: { onLock: () => void }) {
         },
         {
           onMeta: (meta) => {
+            if (streamSeqRef.current !== reqId) return;
             setActiveConvId(meta.conversation.id);
             setRequirements(meta.conversation.requirements);
           },
           onToken: (delta) => {
+            if (streamSeqRef.current !== reqId) return;
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === tempAssistantId ? { ...m, content: m.content + delta } : m
@@ -266,6 +297,7 @@ function CovachWorkspace({ onLock }: { onLock: () => void }) {
             );
           },
           onDone: (done) => {
+            if (streamSeqRef.current !== reqId) return;
             setActiveConvId(done.conversation.id);
             setRequirements(done.conversation.requirements);
             setMessages((prev) =>
@@ -279,9 +311,11 @@ function CovachWorkspace({ onLock }: { onLock: () => void }) {
               window.speechSynthesis.speak(utt);
             }
           },
-        }
+        },
+        controller.signal
       );
     } catch (err) {
+      if (controller.signal.aborted || streamSeqRef.current !== reqId) return;
       setMessages((prev) =>
         prev.map((m) =>
           m.id === tempAssistantId
@@ -289,13 +323,16 @@ function CovachWorkspace({ onLock }: { onLock: () => void }) {
                 ...m,
                 isStreaming: false,
                 content:
-                  'Sorry, I had trouble reaching the COVACH backend server. Please verify the FastAPI backend is running on port 8000.',
+                  'Sorry, I had trouble reaching COVACH right now. Please check your connection and try again.',
               }
             : m
         )
       );
     } finally {
-      setSending(false);
+      if (streamSeqRef.current === reqId) {
+        setSending(false);
+        streamAbortRef.current = null;
+      }
     }
   };
 
@@ -408,7 +445,7 @@ function CovachWorkspace({ onLock }: { onLock: () => void }) {
   const lastAssistantId = [...messages].reverse().find((m) => m.role === 'assistant')?.id;
 
   return (
-    <div className="flex h-screen overflow-hidden bg-white text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
+    <div className="flex h-[100dvh] overflow-hidden bg-white text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
       <Sidebar
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
@@ -598,10 +635,7 @@ function CovachWorkspace({ onLock }: { onLock: () => void }) {
               )}
               {activeView === 'model' && (
                 <BusinessModelView
-                  onAskInChat={(prompt) => {
-                    handleNewChat();
-                    handleSendMessage(prompt);
-                  }}
+                  onAskInChat={(prompt) => handleSendMessage(prompt, { newChat: true })}
                 />
               )}
             </Suspense>
