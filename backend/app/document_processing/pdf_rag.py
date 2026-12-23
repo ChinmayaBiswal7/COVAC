@@ -23,7 +23,10 @@ def extract_pdf_pages(file_path: Path) -> list[tuple[int, str]]:
 
     pages: list[tuple[int, str]] = []
     try:
-        import fitz  # type: ignore
+        try:
+            import pymupdf as fitz  # type: ignore
+        except ImportError:
+            import fitz  # type: ignore
 
         doc = fitz.open(str(file_path))
         try:

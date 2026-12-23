@@ -160,18 +160,18 @@ def test_pdf_upload_and_rag(client: TestClient):
     from pypdf import PdfWriter
     from pypdf.generic import DecodedStreamObject, NameObject
 
-    # Build a tiny valid PDF with readable text stream
+    # Build a tiny valid PDF with readable wrapped text lines fitting inside MediaBox
     pdf_bytes = (
         b"%PDF-1.4\n"
         b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n"
         b"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n"
         b"3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj\n"
-        b"4 0 obj << /Length 135 >> stream\n"
-        b"BT /F1 12 Tf 72 720 Td (Sum Insured is 1000000 INR. Waiting period for pre-existing diseases is 36 months. Cosmetic surgery is excluded.) Tj ET\n"
+        b"4 0 obj << /Length 166 >> stream\n"
+        b"BT /F1 12 Tf 14 TL 72 720 Td (Sum Insured is 1000000 INR.) Tj T* (Waiting period for pre-existing diseases is 36 months.) Tj T* (Cosmetic surgery is excluded.) Tj ET\n"
         b"endstream endobj\n"
         b"5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n"
-        b"xref\n0 6\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000241 00000 n \n0000000428 00000 n \n"
-        b"trailer << /Size 6 /Root 1 0 R >>\nstartxref\n496\n%%EOF\n"
+        b"xref\n0 6\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000241 00000 n \n0000000459 00000 n \n"
+        b"trailer << /Size 6 /Root 1 0 R >>\nstartxref\n527\n%%EOF\n"
     )
     up = client.post(
         "/api/documents/upload",
@@ -246,11 +246,19 @@ def test_sample_video_and_audio(client: TestClient):
 
 
 def _build_test_pdf(text_line: str) -> bytes:
-    """Create a tiny valid single-page PDF containing custom text."""
-    from pypdf import PdfWriter
-    import zlib
+    """Create a tiny valid single-page PDF with wrapped lines fitting inside the page MediaBox."""
+    import textwrap
 
-    stream_data = f"BT /F1 11 Tf 40 740 Td ({text_line}) Tj ET".encode("latin-1", errors="replace")
+    def _pdf_escape(s: str) -> str:
+        return s.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+    wrapped = textwrap.wrap(text_line, width=72) or [""]
+    ops = ["BT /F1 11 Tf 14 TL 40 740 Td"]
+    for idx, line in enumerate(wrapped):
+        prefix = "" if idx == 0 else "T* "
+        ops.append(f"{prefix}({_pdf_escape(line)}) Tj")
+    ops.append("ET")
+    stream_data = " ".join(ops).encode("latin-1", errors="replace")
     objs = [
         b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n",
         b"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n",

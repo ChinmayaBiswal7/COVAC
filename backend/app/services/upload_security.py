@@ -73,7 +73,10 @@ def _verify_magic_bytes(ext: str, content: bytes) -> None:
 
 def _count_pdf_pages_and_validate(content: bytes, max_pages: int) -> int:
     try:
-        import fitz  # type: ignore
+        try:
+            import pymupdf as fitz  # type: ignore
+        except ImportError:
+            import fitz  # type: ignore
 
         doc = fitz.open(stream=content, filetype="pdf")
         pages = len(doc)
