@@ -270,7 +270,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                   aria-label="Password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Password (min 6 characters)"
+                  placeholder="Password (6+ chars)"
                   className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 pr-10 text-sm text-zinc-900 outline-none focus:border-blue-500 focus:bg-white dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
                 />
                 <button
