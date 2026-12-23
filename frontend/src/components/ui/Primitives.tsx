@@ -66,7 +66,7 @@ export const Modal: React.FC<ModalProps> = ({
   return (
     <AnimatePresence>
       {open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+        <div className="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby={titleId}>
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -75,29 +75,29 @@ export const Modal: React.FC<ModalProps> = ({
             className="fixed inset-0 bg-zinc-950/40 backdrop-blur-[2px]"
           />
           <motion.div
-            initial={{ opacity: 0, scale: 0.97, y: 8 }}
+            initial={{ opacity: 0, scale: 0.98, y: 20 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.97, y: 8 }}
-            transition={{ duration: 0.18 }}
+            exit={{ opacity: 0, scale: 0.98, y: 20 }}
+            transition={{ duration: 0.2 }}
             className={cn(
-              'relative z-10 flex max-h-[88vh] w-full flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xl dark:border-zinc-800 dark:bg-zinc-900',
+              'relative z-10 flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-zinc-200 bg-white shadow-xl sm:max-h-[88vh] sm:rounded-2xl dark:border-zinc-800 dark:bg-zinc-900',
               maxWidth
             )}
           >
-            <div className="flex items-start justify-between border-b border-zinc-100 px-6 py-4 dark:border-zinc-800">
-              <div>
-                <h2 id={titleId} className="text-base font-semibold text-zinc-900 dark:text-zinc-100">{title}</h2>
+            <div className="flex items-start justify-between border-b border-zinc-100 px-4 py-3.5 sm:px-6 sm:py-4 dark:border-zinc-800">
+              <div className="min-w-0 pr-2">
+                <h2 id={titleId} className="truncate text-base font-semibold text-zinc-900 dark:text-zinc-100">{title}</h2>
                 {subtitle && <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">{subtitle}</p>}
               </div>
               <button
                 onClick={onClose}
-                className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                className="shrink-0 rounded-lg p-1.5 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
                 aria-label="Close modal"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="overflow-y-auto px-6 pt-5 pb-7">{children}</div>
+            <div className="overflow-y-auto px-4 pt-4 pb-[max(1.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:pt-5 sm:pb-7">{children}</div>
           </motion.div>
         </div>
       )}

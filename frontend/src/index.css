@@ -7,12 +7,34 @@
   body,
   #root {
     height: 100%;
+    max-width: 100%;
+    overflow-x: hidden;
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   }
 
   body {
     @apply bg-white text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100;
   }
+}
+
+/* Prevent forced iOS Safari viewport zoom on focused inputs */
+@media (max-width: 639px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 /* Subtle custom scrollbars */
@@ -63,8 +85,21 @@
   @apply my-3 rounded-r-xl border-l-2 border-blue-500/70 bg-blue-50/60 px-3.5 py-2 text-sm text-zinc-700 dark:bg-blue-950/25 dark:text-zinc-300;
 }
 
+.covach-prose {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
 .covach-prose table {
-  @apply my-3 w-full border-collapse overflow-hidden rounded-lg border border-zinc-200 text-sm dark:border-zinc-800;
+  display: block;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
+  @apply my-3 w-full border-collapse rounded-lg border border-zinc-200 text-sm dark:border-zinc-800;
+}
+
+.covach-prose pre {
+  @apply my-3 max-w-full overflow-x-auto rounded-lg bg-zinc-100 p-3 text-xs dark:bg-zinc-900;
 }
 
 .covach-prose th {

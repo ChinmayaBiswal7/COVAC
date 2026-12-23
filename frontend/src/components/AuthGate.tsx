@@ -133,7 +133,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
 
   if (checking) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-zinc-50 dark:bg-zinc-950">
+      <div className="flex min-h-[100dvh] items-center justify-center bg-zinc-50 dark:bg-zinc-950">
         <div className="flex items-center gap-2.5 text-sm text-zinc-500">
           <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
           <span>Verifying your COVACH session...</span>
@@ -144,8 +144,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
 
   if (session && !session.emailVerified) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-zinc-50 px-4 dark:bg-zinc-950">
-        <div className="w-full max-w-sm rounded-3xl border border-zinc-200 bg-white p-7 shadow-xl dark:border-zinc-800 dark:bg-zinc-900">
+      <div className="flex min-h-[100dvh] items-center justify-center bg-zinc-50 px-3 py-6 sm:px-4 dark:bg-zinc-950">
+        <div className="w-full max-w-sm rounded-3xl border border-zinc-200 bg-white p-5 shadow-xl sm:p-7 dark:border-zinc-800 dark:bg-zinc-900">
           <div className="flex flex-col items-center text-center">
             <Mail className="h-10 w-10 text-blue-600" />
             <h1 className="mt-3 text-lg font-semibold text-zinc-900 dark:text-zinc-100">Verify Your Email</h1>
@@ -189,8 +189,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
 
   if (!session) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-zinc-50 px-4 dark:bg-zinc-950">
-        <div className="w-full max-w-sm rounded-3xl border border-zinc-200 bg-white p-7 shadow-xl dark:border-zinc-800 dark:bg-zinc-900">
+      <div className="flex min-h-[100dvh] items-center justify-center bg-zinc-50 px-3 py-6 sm:px-4 dark:bg-zinc-950">
+        <div className="w-full max-w-sm rounded-3xl border border-zinc-200 bg-white p-5 shadow-xl sm:p-7 dark:border-zinc-800 dark:bg-zinc-900">
           <div className="flex flex-col items-center text-center">
             <CovachLogo size={42} showWordmark={false} />
             <h1 className="mt-4 text-lg font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">

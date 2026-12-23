@@ -285,7 +285,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             exit={{ opacity: 0, y: 8, scale: 0.98 }}
             transition={{ duration: 0.15 }}
             className={cn(
-              'absolute left-0 z-30 max-h-[65vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-2.5 shadow-xl dark:border-zinc-800 dark:bg-zinc-900',
+              'absolute left-0 z-30 max-h-[60dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-2.5 shadow-xl dark:border-zinc-800 dark:bg-zinc-900',
               centered ? 'top-full mt-2' : 'bottom-full mb-2.5'
             )}
           >
@@ -359,7 +359,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
       {/* Sleek Pill Input Bar */}
       <div
         className={cn(
-          'relative flex items-center gap-1.5 rounded-[28px] border bg-white px-3 py-2 shadow-sm transition dark:bg-zinc-900',
+          'relative flex items-center gap-1 rounded-[28px] border bg-white px-2 py-1.5 shadow-sm transition sm:gap-1.5 sm:px-3 sm:py-2 dark:bg-zinc-900',
           listening
             ? 'border-blue-500 ring-2 ring-blue-500/25'
             : 'border-zinc-200/90 focus-within:border-zinc-400 focus-within:shadow-md dark:border-zinc-800 dark:focus-within:border-zinc-600'
@@ -378,8 +378,9 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           type="button"
           onClick={() => fileInputRef.current?.click()}
           disabled={uploading || disabled}
+          aria-label="Upload policy PDF or image"
           title="Upload policy PDF or image (.pdf, .png, .jpg, .webp)"
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-40 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-40 sm:h-8 sm:w-8 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
         >
           {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
         </button>
@@ -390,14 +391,14 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           disabled={disabled}
           aria-label="Tools"
           className={cn(
-            'inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-medium transition',
+            'inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition sm:h-8',
             toolsOpen || activeTool
               ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
               : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800'
           )}
         >
           <Wrench className="h-3.5 w-3.5" />
-          <span>Tools</span>
+          <span className="hidden sm:inline">Tools</span>
         </button>
 
         <textarea
@@ -408,16 +409,18 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           onKeyDown={handleKeyDown}
           disabled={disabled}
           placeholder={listening ? 'Listening... speak naturally' : placeholder}
-          className="max-h-36 min-h-[28px] flex-1 resize-none bg-transparent py-1 pl-1 text-[15px] leading-6 text-zinc-900 placeholder:text-zinc-400 focus:outline-none dark:text-zinc-100 dark:placeholder:text-zinc-500"
+          className="max-h-36 min-h-[28px] min-w-0 flex-1 resize-none bg-transparent py-1 pl-0.5 text-[16px] leading-6 text-zinc-900 placeholder:text-zinc-400 focus:outline-none sm:pl-1 sm:text-[15px] dark:text-zinc-100 dark:placeholder:text-zinc-500"
         />
 
         <button
           type="button"
           onClick={toggleVoiceInput}
           disabled={disabled}
+          aria-label={listening ? 'Stop listening and send' : 'Speak to Covach AI'}
           title={listening ? 'Stop listening & send' : 'Speak to Covach AI'}
           className={cn(
-            'flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition',
+            'h-9 w-9 shrink-0 items-center justify-center rounded-full transition sm:h-8 sm:w-8',
+            text.trim() || listening ? 'flex' : 'hidden sm:flex',
             listening
               ? 'animate-pulse bg-red-500 text-white'
               : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
@@ -432,7 +435,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           disabled={disabled}
           aria-label={text.trim() ? 'Send message' : 'Start voice input'}
           className={cn(
-            'flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition',
+            'flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition sm:h-8 sm:w-8',
             text.trim() && !disabled
               ? 'bg-blue-600 text-white hover:bg-blue-700'
               : 'bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white'

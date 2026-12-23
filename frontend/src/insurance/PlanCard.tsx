@@ -48,7 +48,7 @@ export const PlanCard: React.FC<PlanCardProps> = ({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.22 }}
       className={cn(
-        'flex w-[290px] shrink-0 flex-col justify-between rounded-2xl border bg-white p-4 shadow-sm transition hover:shadow-md sm:w-auto dark:bg-zinc-900',
+        'flex w-[min(82vw,290px)] shrink-0 snap-start flex-col justify-between rounded-2xl border bg-white p-4 shadow-sm transition hover:shadow-md sm:w-auto dark:bg-zinc-900',
         isSelectedForCompare
           ? 'border-blue-500 ring-1 ring-blue-500/30 dark:border-blue-500'
           : 'border-zinc-200/90 dark:border-zinc-800'

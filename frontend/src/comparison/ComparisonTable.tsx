@@ -80,8 +80,8 @@ export const ComparisonTable: React.FC<ComparisonTableProps> = ({
       </div>
 
       {/* Side-by-Side Table */}
-      <div className="overflow-x-auto rounded-2xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-        <table className="w-full min-w-[640px] border-collapse text-left text-sm">
+      <div className="no-scrollbar overflow-x-auto rounded-2xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+        <table className="w-full min-w-[540px] border-collapse text-left text-sm">
           <thead>
             <tr className="border-b border-zinc-200 bg-zinc-50/80 dark:border-zinc-800 dark:bg-zinc-950/60">
               <th className="w-44 px-4 py-3.5 text-xs font-semibold uppercase tracking-wider text-zinc-500">

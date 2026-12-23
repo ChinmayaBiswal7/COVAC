@@ -364,7 +364,7 @@ export const ProfileDashboardPage: React.FC<ProfileDashboardPageProps> = ({
 
       {/* Horizontal Scrollable Mobile / Desktop Tab Navigation + Body */}
       <div className="flex flex-col gap-6 lg:flex-row">
-        <nav className="flex gap-1 overflow-x-auto pb-1 lg:w-56 lg:shrink-0 lg:flex-col lg:overflow-visible">
+        <nav className="no-scrollbar flex snap-x gap-1 overflow-x-auto pb-1 lg:w-56 lg:shrink-0 lg:flex-col lg:overflow-visible">
           {NAV_TABS.map((t) => {
             const badge =
               t.id === 'policies'
@@ -1705,7 +1705,7 @@ export const ProfileDashboardPage: React.FC<ProfileDashboardPageProps> = ({
             <label className={labelCls}>Full Name *</label>
             <input required className={inputCls} value={famForm.name} onChange={(e) => setFamForm({ ...famForm, name: e.target.value })} />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className={labelCls}>Relationship</label>
               <select
@@ -1818,7 +1818,7 @@ export const ProfileDashboardPage: React.FC<ProfileDashboardPageProps> = ({
           }}
           className="space-y-3 text-xs"
         >
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className={labelCls}>Policy</label>
               <select
@@ -1934,7 +1934,7 @@ export const ProfileDashboardPage: React.FC<ProfileDashboardPageProps> = ({
           <div className="rounded-xl bg-amber-50/70 p-2.5 text-[11px] text-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
             Security notice: Never enter card numbers, CVVs, UPI PINs, OTPs, or banking passwords.
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className={labelCls}>Policy</label>
               <select

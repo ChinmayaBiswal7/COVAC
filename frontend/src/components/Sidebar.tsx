@@ -111,7 +111,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       : profileSummary.email || 'Free · Personal Vault';
 
   const content = (
-    <aside className="flex h-full w-72 flex-col border-r border-zinc-200/80 bg-zinc-50/90 dark:border-zinc-800/80 dark:bg-zinc-950">
+    <aside className="flex h-full w-[min(84vw,300px)] flex-col border-r border-zinc-200/80 bg-zinc-50/95 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] lg:w-72 dark:border-zinc-800/80 dark:bg-zinc-950">
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3.5">
         <button
@@ -452,9 +452,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
               className="fixed inset-0 bg-zinc-950/45 backdrop-blur-[1px]"
             />
             <motion.div
-              initial={{ x: -288 }}
+              initial={{ x: '-100%' }}
               animate={{ x: 0 }}
-              exit={{ x: -288 }}
+              exit={{ x: '-100%' }}
               transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
               className="relative z-10 h-full"
             >

@@ -475,11 +475,11 @@ function CovachWorkspace({ onLock }: { onLock: () => void }) {
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Top Header */}
-        <header className="flex h-13 shrink-0 items-center justify-between border-b border-zinc-200/80 px-4 py-2.5 dark:border-zinc-800/80">
-          <div className="flex items-center gap-2.5">
+        <header className="flex shrink-0 items-center justify-between gap-2 border-b border-zinc-200/80 px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 sm:px-4 sm:py-2.5 dark:border-zinc-800/80">
+          <div className="flex min-w-0 items-center gap-2">
             <button
               onClick={() => setSidebarOpen(true)}
-              className="rounded-lg p-1.5 text-zinc-600 hover:bg-zinc-100 lg:hidden dark:text-zinc-300 dark:hover:bg-zinc-800"
+              className="shrink-0 rounded-lg p-2 text-zinc-600 hover:bg-zinc-100 lg:hidden dark:text-zinc-300 dark:hover:bg-zinc-800"
               aria-label="Open menu"
             >
               <Menu className="h-5 w-5" />
@@ -494,10 +494,10 @@ function CovachWorkspace({ onLock }: { onLock: () => void }) {
                 <PanelLeftOpen className="h-4 w-4" />
               </button>
             )}
-            <div className="lg:hidden">
-              <CovachLogo size={24} />
+            <div className="shrink-0 lg:hidden">
+              <CovachLogo size={22} />
             </div>
-            <span className="hidden text-xs font-medium text-zinc-500 lg:inline dark:text-zinc-400">
+            <span className="hidden truncate text-xs font-medium text-zinc-500 lg:inline dark:text-zinc-400">
               {activeView === 'chat'
                 ? conversations.find((c) => c.id === activeConvId)?.title || 'Covach AI Assistant'
                 : activeView === 'profile'
@@ -512,21 +512,25 @@ function CovachWorkspace({ onLock }: { onLock: () => void }) {
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <button
               onClick={() => setSampleVideoOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50/70 px-3 py-1 text-xs font-medium text-blue-700 transition hover:bg-blue-100 dark:border-blue-800/60 dark:bg-blue-950/50 dark:text-blue-300"
+              aria-label="Watch Sample Video"
+              className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50/70 px-2.5 py-1.5 text-xs font-medium text-blue-700 transition hover:bg-blue-100 sm:px-3 sm:py-1 dark:border-blue-800/60 dark:bg-blue-950/50 dark:text-blue-300"
             >
               <PlayCircle className="h-3.5 w-3.5" />
-              Sample Video
+              <span className="hidden sm:inline">Sample </span>
+              <span>Video</span>
             </button>
             {compareIds.length > 0 && activeView !== 'compare' && (
               <button
                 onClick={() => setActiveView('compare')}
-                className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700 transition hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300"
+                aria-label={`Compare ${compareIds.length} plans`}
+                className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-1.5 text-xs font-medium text-blue-700 transition hover:bg-blue-100 sm:gap-1.5 sm:px-3 sm:py-1 dark:bg-blue-950/60 dark:text-blue-300"
               >
                 <GitCompare className="h-3.5 w-3.5" />
-                Compare ({compareIds.length})
+                <span className="hidden sm:inline">Compare </span>
+                <span>({compareIds.length})</span>
               </button>
             )}
           </div>
@@ -548,8 +552,8 @@ function CovachWorkspace({ onLock }: { onLock: () => void }) {
             ) : (
               <>
                 <RequirementsBar requirements={requirements} onReset={handleResetRequirements} />
-                <div className="flex-1 overflow-y-auto px-4 py-6">
-                  <div className="mx-auto max-w-3xl space-y-6">
+                <div className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-4 sm:px-4 sm:py-6">
+                  <div className="mx-auto max-w-3xl space-y-5 sm:space-y-6">
                     {messages.map((msg) => (
                       <MessageBubble
                         key={msg.id}
@@ -571,7 +575,7 @@ function CovachWorkspace({ onLock }: { onLock: () => void }) {
                     <div ref={bottomRef} />
                   </div>
                 </div>
-                <div className="border-t border-zinc-100 bg-white/95 px-4 py-3 backdrop-blur-sm dark:border-zinc-800/80 dark:bg-zinc-950/95">
+                <div className="border-t border-zinc-100 bg-white/95 px-2.5 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:px-4 sm:py-3 dark:border-zinc-800/80 dark:bg-zinc-950/95">
                   <ChatInput
                     onSend={(t) => handleSendMessage(t)}
                     onUploadFiles={handleUploadFiles}
